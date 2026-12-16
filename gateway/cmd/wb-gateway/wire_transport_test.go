@@ -62,9 +62,9 @@ func TestOfficialDesktopIdentityAndWireOrder(t *testing.T) {
 	if h["Authorization"] != "Bearer "+token || h["X-User-Id"] != uid || h["X-Domain"] != "www.workbuddy.ai" {
 		t.Fatal("oauth headers")
 	}
-	conv := h["X-Conversation-ID"]
-	if len(conv) != 36 || conv[14] != '7' || !strings.Contains("89ab", string(conv[19])) {
-		t.Fatalf("conv not UUIDv7: %q", conv)
+	baseConv := h["X-Conversation-ID"]
+	if len(baseConv) != 36 || baseConv[14] != '7' || !strings.Contains("89ab", string(baseConv[19])) {
+		t.Fatalf("conv not UUIDv7: %q", baseConv)
 	}
 
 	p, err := deepProtocol("chat", map[string]any{
@@ -74,7 +74,7 @@ func TestOfficialDesktopIdentityAndWireOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := prepareDeepWire(&p, h, "", p.Model); err != nil {
+	if err := prepareDeepWire(&p, h, "", p.Model, ""); err != nil {
 		t.Fatal(err)
 	}
 	u := p.Upstream
@@ -113,6 +113,10 @@ func TestOfficialDesktopIdentityAndWireOrder(t *testing.T) {
 	}
 	if len(values["X-Request-ID"]) != 32 || values["X-Request-ID"][12] != '7' {
 		t.Fatalf("request id not UUIDv7 hex: %q", values["X-Request-ID"])
+	}
+	conv := values["X-Conversation-ID"]
+	if conv == baseConv || len(conv) != 36 || conv[14] != '7' || !strings.Contains("89ab", string(conv[19])) {
+		t.Fatalf("fresh conv not UUIDv7: %q", conv)
 	}
 	wantBaggage := "codebuddy.session_id=" + conv + ",codebuddy.conversation_request_id=" + values["X-Conversation-Request-ID"]
 	if values["baggage"] != wantBaggage {
@@ -162,7 +166,7 @@ func TestOfficialDesktopIdentityAndWireOrder(t *testing.T) {
 		t.Fatalf("growth extra: %v", extra)
 	}
 	var harness map[string]any
-	if err := json.Unmarshal([]byte(chatString(ev["harnessMetadata"])), &harness); err != nil || harness["harnessVersion"] != "2.181.0" || harness["contextWindowId"] == "" {
+	if err := json.Unmarshal([]byte(chatString(ev["harnessMetadata"])), &harness); err != nil || harness["harnessVersion"] != "2.181.0" || harness["contextWindowId"] != contextWindowIDFor(conv) {
 		t.Fatalf("harnessMetadata: %v", ev["harnessMetadata"])
 	}
 

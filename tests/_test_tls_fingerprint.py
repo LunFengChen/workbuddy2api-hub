@@ -38,7 +38,7 @@ OFFICIAL_JA3 = (
     "0"
 )
 OFFICIAL_JA3_MD5 = "71dc8c533dd919ae9f4963224a4ba8fd"
-OFFICIAL_JA4 = "t13d0a1200_5d04281c6031_b76c5ee2507d"
+OFFICIAL_JA4 = "t13d181000_5d04281c6031_78e6aca7449b"
 
 
 class EnvironmentPatch(object):
@@ -820,13 +820,14 @@ class TLSFingerprintTests(unittest.TestCase):
         c_exts = ",".join(
             "%04x" % e for e in sorted(e for e in fields["extensions"] if e not in (0, 16))
         )
-        c_sigs = ",".join("%04x" % s for s in sorted(fields["sigalgs"]))
-        c_hash = hashlib.sha256(
-            ("%s_%s" % (c_exts, c_sigs)).encode("ascii")
-        ).hexdigest()[:12]
-        ja4 = "t13d%02x%02x00_%s_%s" % (
-            len(fields["extensions"]),
+        # FoxIO JA4: signature algorithms stay in wire order (not sorted),
+        # and the extension/signature lists are joined with "_".
+        c_sigs = ",".join("%04x" % s for s in fields["sigalgs"])
+        c_part = ("%s_%s" % (c_exts, c_sigs)) if c_sigs else c_exts
+        c_hash = hashlib.sha256(c_part.encode("ascii")).hexdigest()[:12]
+        ja4 = "t13d%02d%02d00_%s_%s" % (
             len(fields["ciphers"]),
+            len(fields["extensions"]),
             b_hash,
             c_hash,
         )

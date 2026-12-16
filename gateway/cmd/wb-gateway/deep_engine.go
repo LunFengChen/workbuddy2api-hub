@@ -605,7 +605,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			plan.Upstream.HeaderMS = p.Upstream.headerMS()
 			plan.Upstream.IdleMS = p.Upstream.idleMS(model, plan.Effort)
 			plan.Upstream.BodyMS = p.Upstream.bodyMS(model, plan.Effort)
-			if err = prepareDeepWire(&plan, a.Headers, p.Profiles[a.UID], wireModel); err != nil {
+			if err = prepareDeepWire(&plan, a.Headers, p.Profiles[a.UID], wireModel, input.Session); err != nil {
 				status = 500
 				reject(status, "request encoding failed")
 				return

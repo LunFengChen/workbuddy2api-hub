@@ -8,7 +8,7 @@ import (
 
 // Keep the internal ledger id separate from provider message and turn ids.
 // The account snapshot is immutable, including when a retry changes accounts.
-func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model string) error {
+func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model, sessionKey string) error {
 	u := &plan.Upstream
 	sdkProfile := profile == "" || profile == "desktop_compat" || profile == "cli"
 	var msg, turn string
@@ -18,16 +18,30 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 	} else {
 		msg, turn = newUUID7Hex(), newUUID7Hex()
 	}
-	var oldTurn, conv, oldBaggage string
+	var oldTurn, oldConv, oldBaggage string
 	for k, v := range base {
 		switch strings.ToLower(k) {
 		case "x-conversation-request-id":
 			oldTurn = v
 		case "x-conversation-id":
-			conv = v
+			oldConv = v
 		case "baggage":
 			oldBaggage = v
 		}
+	}
+	// The policy snapshot builds headers once per account; the official
+	// desktop/CLI client keeps X-Conversation-ID stable per (account, session)
+	// and only generates a fresh UUIDv7 when the request has no session key.
+	// VSCode uses its 32-hex chat id per request.
+	conv := oldConv
+	if sdkProfile {
+		if derived := conversationIDFor(plan.Upstream.AccountUID, sessionKey); derived != "" {
+			conv = derived
+		} else {
+			conv = newUUID7String()
+		}
+	} else if profile == "vscode" {
+		conv = newChatID("", 16)
 	}
 	h := make(map[string]string, len(base)+8)
 	for k, v := range base {
@@ -36,11 +50,18 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 			v = msg
 		case "x-root-request-id", "x-conversation-request-id", "x-turn-request-id":
 			v = turn
+		case "x-conversation-id":
+			v = conv
 		case "x-model-id":
 			v = model
 		case "baggage":
-			if !sdkProfile && oldTurn != "" {
-				v = strings.ReplaceAll(v, oldTurn, turn)
+			if !sdkProfile {
+				if oldTurn != "" {
+					v = strings.ReplaceAll(v, oldTurn, turn)
+				}
+				if oldConv != "" && oldConv != conv {
+					v = strings.ReplaceAll(v, oldConv, conv)
+				}
 			}
 		case "content-encoding", "content-length", "content-type", "accept":
 			continue

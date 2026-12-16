@@ -482,9 +482,14 @@ class IdentityOnRetryTests(unittest.TestCase):
         self.assertEqual(resp[1].uid, "d2")
         first = request_headers(upstream.calls[0])
         second = request_headers(upstream.calls[1])
-        # 桌面端仍是每请求现生成会话 request id。
-        self.assertNotEqual(first["x-conversation-request-id"],
-                            second["x-conversation-request-id"])
+        # 桌面侧车就是同一套 CLI bundle：一轮 user send 的 request id
+        # 在换号重试时整轮复用；message id 仍每请求新生成。
+        self.assertTrue(first["x-conversation-request-id"])
+        self.assertEqual(first["x-conversation-request-id"],
+                         second["x-conversation-request-id"])
+        self.assertNotEqual(first["x-request-id"], second["x-request-id"])
+        self.assertEqual(first["x-root-request-id"],
+                         first["x-conversation-request-id"])
         self.assertTrue(first["x-b3-parentspanid"])
         self.assertEqual(first["user-agent"],
                          "WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0")

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -41,6 +42,40 @@ func randomWireHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// conversationIDFor mirrors backend/wb_identity.py conversation_id_for: a
+// stable dashed UUID derived from (account uid, session key). Official desktop
+// / CLI reuses X-Conversation-ID within one session; without a session key it
+// returns "" and the caller generates a fresh UUIDv7 per request.
+func conversationIDFor(uid, sessionKey string) string {
+	key := strings.TrimSpace(sessionKey)
+	if key == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(uid + "|" + key))
+	b := []byte(hex.EncodeToString(sum[:])[:32])
+	b[12] = '4'
+	b[16] = 'a'
+	h := string(b)
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}
+
+// contextWindowIDFor mirrors backend/wb_identity.py context_window_id_for.
+// The official CLI keeps session.contextWindow.id stable across turns of the
+// same conversation; deriving it from the conversation id avoids a fresh
+// random UUID on every request.
+func contextWindowIDFor(conv string) string {
+	text := strings.TrimSpace(conv)
+	if text == "" {
+		return newUUID7String()
+	}
+	sum := sha256.Sum256([]byte("context-window|" + text))
+	b := []byte(hex.EncodeToString(sum[:])[:32])
+	b[12] = '7'
+	b[16] = 'a'
+	h := string(b)
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
 func identityOS() string {
@@ -392,7 +427,7 @@ func buildOfficialExtraVars(data map[string]any, conv, model, harnessVersion str
 		SchemaVersion:   1,
 		HarnessVersion:  harnessVersion,
 		StepIndex:       0,
-		ContextWindowID: newUUID7String(),
+		ContextWindowID: contextWindowIDFor(conv),
 		Agent:           officialHarnessAgent{Depth: 0},
 	}
 	harnessJSON, err := marshalJSONNoEscape(harness)

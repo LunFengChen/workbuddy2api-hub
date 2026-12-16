@@ -22,7 +22,7 @@
 This project is for protocol research and personal use only. Prefer the official client, do not use your primary account, and do not resell or share access.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.3-2496ED?style=flat-square" alt="Version 2.7.3"></a>
+  <a href="https://github.com/LunFengChen/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.4-2496ED?style=flat-square" alt="Version 2.7.4"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -30,7 +30,7 @@ This project is for protocol research and personal use only. Prefer the official
   <img src="https://img.shields.io/badge/Maintenance-Resumed-0DBD8B?style=flat-square" alt="Maintenance resumed">
 </p>
 
-> **v2.7.3 正式版**补齐 Go 独立网关断流恢复、11-128 渠道指纹清洗、动态模型目录与免费模型计费修复，并解决 Codex `/v1/responses` 400、小浣熊桌面 UA 拦截、HTTPS 反代退登录死循环及未决账单解锁等问题。[Windows x64 整理版](https://github.com/niyouqianma/workbuddy2api-hub/releases/download/v2.7.3/WorkBuddy2API-windows-x64-v2.7.3.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/niyouqianma/workbuddy2api-hub/blob/v2.7.3/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
+> **v2.7.4 正式版**对齐 WorkBuddy 官方桌面版 5.12.5 的 HTTP/TLS 传输指纹与会话标识：官方请求头顺序与大小写、gzip 请求体、uTLS BoringSSL ClientHello（JA3/JA4）与 raw HTTP/1.1；同时修正会话 ID、上下文窗口与 trace/request ID 行为。[Windows x64 整理版](https://github.com/LunFengChen/workbuddy2api-hub/releases/download/v2.7.4/WorkBuddy2API-windows-x64-v2.7.4.zip)，解压后双击 `WorkBuddy2API.exe`。从 v2.6.1 升级可继续使用 Python，登录后再决定是否转换账本。升级前请停服备份，阅读[升级、回滚与已知限制](https://github.com/LunFengChen/workbuddy2api-hub/blob/v2.7.4/docs/hybrid/Upgrade-2.7.0.md)。上方徽章标示稳定版。
 
 > **Go 内核用不了？** [查看切回 Python 及回退旧版的详细步骤](#go-内核无法使用时如何回退)。优先推荐 v2.6.1，也可选择 v2.4.1。
 
@@ -51,13 +51,13 @@ This project is for protocol research and personal use only. Prefer the official
 
 ## Go 内核无法使用时，如何回退
 
-**如果升级后无法启动，或常用客户端在 Go 下反复报错，优先试用当前版本的 Python 内核。** 如果仍然无法使用，建议先退回 [**v2.6.1**](https://github.com/niyouqianma/workbuddy2api-hub/releases/tag/v2.6.1)。此前一直稳定使用 2.4 系列的用户，也可以选择 [**v2.4.1**](https://github.com/niyouqianma/workbuddy2api-hub/releases/tag/v2.4.1)。
+**如果升级后无法启动，或常用客户端在 Go 下反复报错，优先试用当前版本的 Python 内核。** 如果仍然无法使用，建议先退回 [**v2.6.1**](https://github.com/LunFengChen/workbuddy2api-hub/releases/tag/v2.6.1)。此前一直稳定使用 2.4 系列的用户，也可以选择 [**v2.4.1**](https://github.com/LunFengChen/workbuddy2api-hub/releases/tag/v2.4.1)。
 
 | 你的情况 | 推荐方案 | 用量数据如何处理 |
 |---|---|---|
 | 面板能打开，想保留升级后的用量 | 在当前版本切换到 Python | 继续使用当前账本，无需转换回 JSONL |
-| 需要恢复 Go 引入前的 Python 版本 | 优先选择 [v2.6.1](https://github.com/niyouqianma/workbuddy2api-hub/releases/tag/v2.6.1) | 支持 SQLite，建议恢复当时的完整备份 |
-| 原来使用 v2.4.1，保留了配套备份 | 选择 [v2.4.1](https://github.com/niyouqianma/workbuddy2api-hub/releases/tag/v2.4.1) | 使用旧版 JSONL 用量记录，不能直接读取新版 SQLite 主账本 |
+| 需要恢复 Go 引入前的 Python 版本 | 优先选择 [v2.6.1](https://github.com/LunFengChen/workbuddy2api-hub/releases/tag/v2.6.1) | 支持 SQLite，建议恢复当时的完整备份 |
+| 原来使用 v2.4.1，保留了配套备份 | 选择 [v2.4.1](https://github.com/LunFengChen/workbuddy2api-hub/releases/tag/v2.4.1) | 使用旧版 JSONL 用量记录，不能直接读取新版 SQLite 主账本 |
 
 ### 方案一：保留当前版本，切回 Python
 
@@ -76,8 +76,8 @@ This project is for protocol research and personal use only. Prefer the official
 
    | 版本 | Docker 镜像 |
    |---|---|
-   | v2.6.1（优先） | `ghcr.io/niyouqianma/workbuddy2api-hub:v2.6.1` |
-   | v2.4.1 | `ghcr.io/niyouqianma/workbuddy2api-hub:v2.4.1` |
+   | v2.6.1（优先） | `ghcr.io/LunFengChen/workbuddy2api-hub:v2.6.1` |
+   | v2.4.1 | `ghcr.io/LunFengChen/workbuddy2api-hub:v2.4.1` |
 
    ```bash
    docker compose pull wb-proxy
@@ -87,7 +87,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 4. **核对结果。** 登录面板，核对版本、账号数量、API Key 权限和历史用量，再测试普通对话与流式输出。确认可用前请保留新旧两份备份。需要停留在旧版时，请保持版本固定，避免自动更新切回 `latest`。
 
-更多说明请参阅[升级与回滚指南](https://github.com/niyouqianma/workbuddy2api-hub/blob/v2.7.3/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
+更多说明请参阅[升级与回滚指南](https://github.com/LunFengChen/workbuddy2api-hub/blob/v2.7.4/docs/hybrid/Upgrade-2.7.0.md)。上游服务异常或账号受限时，回退版本也可能无法恢复调用。
 
 ---
 
@@ -114,7 +114,7 @@ This project is for protocol research and personal use only. Prefer the official
 
 ### 2. Docker 部署
 
-**升级至 v2.7.3** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
+**升级至 v2.7.4** 时，请在原 Compose 项目中保留卷、端口和密钥，使用镜像默认入口。确认镜像可拉取后，按下方 Compose 示例部署。稳定版用户可使用一键脚本或将示例中的标签改为 `:latest`。
 
 **方式一：稳定版一键脚本**
 
@@ -133,7 +133,7 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/niyouqianma/wo
 ```yaml
 services:
   wb-proxy:
-    image: ghcr.io/niyouqianma/workbuddy2api-hub:v2.7.3
+    image: ghcr.io/LunFengChen/workbuddy2api-hub:v2.7.4
     container_name: wb-proxy
     restart: unless-stopped
     ports:
@@ -163,7 +163,7 @@ python -X utf8 backend/wb_proxy.py --port 8788
 
 - **源码目录**。启动脚本保留在根目录。Python 模块位于 `backend/`，其中包括 `backend/wb_webgateway/`。看板入口为 `frontend/dashboard.html`，静态资源位于 `frontend/web/`，Go 网关模块位于 `gateway/`。
 - **数据目录**。源码新装默认使用 `data/accounts/` 和 `data/usage/`。已有的根目录 `accounts/` 和 `usage/` 会自动识别，可继续原地使用，无需搬迁。如果根目录和 `data/` 都存在实际数据，启动器会停止。请先分别备份，核对后只保留一套活动数据。
-- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/niyouqianma/workbuddy2api-hub/blob/v2.7.3/release/windows_clean.md)。
+- **发行与部署**。常规发行包、Docker 镜像和 OpenWrt 包内部沿用扁平布局，原有挂载保持不变。Windows 整理版请参阅[迁移指南](https://github.com/LunFengChen/workbuddy2api-hub/blob/v2.7.4/release/windows_clean.md)。
 
 源码用户如需运行 Go 网关，先在仓库根目录构建，再用根目录启动脚本运行。Windows PowerShell 示例：
 
@@ -391,7 +391,7 @@ python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 
 ## 七、版本更新记录 (Changelog)
 
-本版更新与完整历史版本请查阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
+本版更新与完整历史版本请查阅 [**docs/CHANGELOG.md**](https://github.com/LunFengChen/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
 

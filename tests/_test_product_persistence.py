@@ -192,17 +192,39 @@ check("cli: the message id is fresh per request",
       turn_a["X-Request-ID"] != turn_b["X-Request-ID"]
       and turn_a["X-Request-ID"] == turn_a["X-Conversation-Message-ID"],
       (turn_a["X-Request-ID"], turn_b["X-Request-ID"]))
-check("desktop keeps generating its own conversation request id per request",
-      wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok",
-                                         turn_request_id=turn)["X-Conversation-Request-ID"]
-      != turn)
+desktop_turn_a = wb_identity.build_identity_headers(
+    "workbuddy", "intl", "u1", "tok", turn_request_id=turn)
+desktop_turn_b = wb_identity.build_identity_headers(
+    "workbuddy", "intl", "u1", "tok", turn_request_id=turn)
+check("desktop reuses the caller's turn request id within one turn",
+      desktop_turn_a["X-Conversation-Request-ID"] == turn
+      and desktop_turn_b["X-Conversation-Request-ID"] == turn,
+      (desktop_turn_a["X-Conversation-Request-ID"],
+       desktop_turn_b["X-Conversation-Request-ID"]))
+check("desktop still generates a fresh message id per request",
+      desktop_turn_a["X-Request-ID"] != desktop_turn_b["X-Request-ID"]
+      and desktop_turn_a["X-Request-ID"] == desktop_turn_a["X-Conversation-Message-ID"])
+conv_a = wb_identity.conversation_id_for("u1", "session-a")
+check("desktop derives a stable conversation id from the session key",
+      wb_identity.build_identity_headers(
+          "workbuddy", "intl", "u1", "tok",
+          session_key="session-a")["X-Conversation-ID"] == conv_a
+      and conv_a == wb_identity.build_identity_headers(
+          "workbuddy", "intl", "u1", "tok",
+          session_key="session-a")["X-Conversation-ID"])
+trace_a = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
+trace_b = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
+check("desktop trace ids are random 128-bit hex, fresh per request",
+      len(trace_a["X-B3-TraceId"]) == 32
+      and all(c in "0123456789abcdef" for c in trace_a["X-B3-TraceId"])
+      and trace_a["X-B3-TraceId"] != trace_b["X-B3-TraceId"]
+      and trace_a["X-B3-TraceId"] == trace_a["X-Trace-ID"])
 # 官方客户端同一会话复用同一个 X-Conversation-ID（抓包：主对话是 UUIDv4，
 # 换轮次不换 id）；没有会话键的单发请求才每次新生成。稳定派生同时按账号
 # 隔离——把同一段会话的 id 发给多个账号才是关联键。
 check("without a session key the conversation id stays fresh per call",
       wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")["X-Conversation-ID"]
       != wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")["X-Conversation-ID"])
-conv_a = wb_identity.conversation_id_for("u1", "session-a")
 check("a session key derives one stable dashed-uuid conversation id",
       conv_a == wb_identity.conversation_id_for("u1", "session-a")
       and len(conv_a) == 36 and conv_a.count("-") == 4, conv_a)
@@ -212,6 +234,21 @@ check("a different account derives a different id",
       wb_identity.conversation_id_for("u2", "session-a") != conv_a)
 check("no session key derives no id (fresh per request stays)",
       wb_identity.conversation_id_for("u1", "") == "")
+cw1 = wb_identity.build_official_extra_vars(
+    {"messages": [{"role": "user", "content": "hi"}]}, conv_a,
+    "deepseek-v4.1-flash", "2.181.0")["harnessMetadata"]
+cw2 = wb_identity.build_official_extra_vars(
+    {"messages": [{"role": "user", "content": "hi"}]}, conv_a,
+    "deepseek-v4.1-flash", "2.181.0")["harnessMetadata"]
+check("contextWindowId is stable for one conversation",
+      json.loads(cw1)["contextWindowId"] == json.loads(cw2)["contextWindowId"],
+      (cw1, cw2))
+check("a different conversation gets a different contextWindowId",
+      json.loads(cw1)["contextWindowId"]
+      != json.loads(wb_identity.build_official_extra_vars(
+          {"messages": [{"role": "user", "content": "hi"}]},
+          wb_identity.conversation_id_for("u1", "session-b"),
+          "deepseek-v4.1-flash", "2.181.0")["harnessMetadata"])["contextWindowId"])
 explicit = wb_identity.build_identity_headers(
     "workbuddy", "intl", "u1", "tok", conversation_id=conv_a)
 check("build_identity_headers honours the conversation id it is given",

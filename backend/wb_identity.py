@@ -443,7 +443,7 @@ def trace_headers(with_parent=False):
     X-B3-ParentSpanId 存在。网关没有真实父子关系，合成一个 per-request 父
     span，保持各头同源。with_parent=False 仅保留给旧调用方。
     """
-    trace = new_message_id()
+    trace = secrets.token_hex(16)
     span = secrets.token_hex(8)
     parent = secrets.token_hex(8)
     headers = {
@@ -479,7 +479,7 @@ def vscode_trace_headers():
     网关没有真实的父子 span：合成一个父 span id，既保证 b3 恒为四段，又保证
     b3 尾段与 `X-B3-ParentSpanId` 同源。
     """
-    trace = new_message_id()
+    trace = secrets.token_hex(16)
     span = secrets.token_hex(8)
     parent = secrets.token_hex(8)
     return {
@@ -525,9 +525,11 @@ def build_identity_headers(product, realm, uid, token,
     other；静态 Key 用匿名用户 id 且不发 X-Domain。VSCode 保持扩展 4.12.
     39997873 的既有形态（由 Account.headers 浏览器头分支配套）。
 
-    conversation_id 由调用方显式指定时优先使用；留空时：CLI / 桌面端新生成
-    带连字符 UUIDv7（CLI 在给了 session_key 时按 (uid, session_key) 稳定派生），
-    VSCode 新生成 32hex。CLI 的 turn_request_id 在重试循环外生成一次、整轮复用。
+    conversation_id 由调用方显式指定时优先使用；留空时：CLI / 桌面端在给了
+    session_key 时按 (uid, session_key) 稳定派生带连字符 UUID，否则新生成
+    带连字符 UUIDv7；VSCode 新生成 32hex。桌面端与 CLI 是同一套 sidecar/CLI
+    代码，turn_request_id 在重试循环外生成一次、整轮复用（message id 仍每请求
+    新生成）。
     """
     product = normalize_product(product)
     is_cn = (realm == "cn")
@@ -535,14 +537,11 @@ def build_identity_headers(product, realm, uid, token,
     if product == PRODUCT_VSCODE:
         conv = explicit_conv or new_message_id()
     else:
-        conv = explicit_conv or new_conversation_id()
+        conv = explicit_conv or conversation_id_for(uid, session_key) \
+            or new_conversation_id()
     msg_id = new_message_id()
     conv_req_id = new_message_id()
-    if product == PRODUCT_CLI:
-        if not explicit_conv:
-            derived = conversation_id_for(uid, session_key)
-            if derived:
-                conv = derived
+    if product in (PRODUCT_CLI, PRODUCT_DESKTOP):
         conv_req_id = str(turn_request_id or "").strip() or new_message_id()
 
     static_auth = str(token or "").startswith(("ck_", "pt_"))
@@ -867,6 +866,25 @@ def should_inject_reasoning_summary(body):
     return bool(body.get("enable_thinking") is True)
 
 
+def context_window_id_for(conv):
+    """官方 harnessMetadata.contextWindowId：同一会话/上下文窗口内复用同一 id。
+
+    官方 CLI 在 session.contextWindow.id 上保存该 id，只有上下文压缩/轮转
+    （rotationPending）才换新并带 previousWindowId；普通多轮 chat 复用同一个
+    带连字符 UUIDv7。网关没有持久 session，按 X-Conversation-ID 稳定派生一个
+    UUIDv7 形态的 id，保证同一会话多轮不再每请求随机变化。
+    """
+    text = str(conv or "").strip()
+    if not text:
+        return new_conversation_id()
+    digest = hashlib.sha256(("context-window|" + text).encode("utf-8")).hexdigest()
+    h = list(digest[:32])
+    h[12] = "7"
+    h[16] = "a"
+    h = "".join(h)
+    return "%s-%s-%s-%s-%s" % (h[0:8], h[8:12], h[12:16], h[16:20], h[20:32])
+
+
 def build_official_extra_vars(body, conv, model, harness_version=""):
     """5.12.5 官方 sidecar / CLI 的 extra_vars 结构（值均为 JSON 字符串）。"""
     conv = str(conv or "").strip()
@@ -888,7 +906,7 @@ def build_official_extra_vars(body, conv, model, harness_version=""):
         "schemaVersion": 1,
         "harnessVersion": version,
         "stepIndex": 0,
-        "contextWindowId": new_conversation_id(),
+        "contextWindowId": context_window_id_for(conv),
         "agent": {"depth": 0},
     }
     dump = lambda obj: json.dumps(obj, ensure_ascii=False, separators=(",", ":"))

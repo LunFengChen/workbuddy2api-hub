@@ -1,3 +1,9 @@
+## v2.7.4
+
+- 对齐 WorkBuddy 官方桌面版 5.12.5 的 HTTP/TLS 传输指纹：Go 原生网关与 Python 路径统一使用官方请求头顺序与大小写、gzip 请求体、uTLS BoringSSL ClientHello（JA3/JA4）与 raw HTTP/1.1。
+- 修正桌面版与 CLI 的会话标识：按账号与会话稳定派生 `X-Conversation-ID` 与 `contextWindowId`，同一轮复用 `X-Conversation-Request-ID`，请求 ID 与 trace ID 的格式对齐官方。
+- 修正 Go 原生网关重复使用固定会话 ID、上下文窗口每次刷新以及 Python 桌面路径忽略调用方 turn_request_id 等问题，并补齐对应测试。
+
 ## v2.7.3
 
 - M21–M30 增加独立网关断流恢复和用量待核对记录。配置读取遇到并发写入时短暂重试，失败时拒绝推理。
