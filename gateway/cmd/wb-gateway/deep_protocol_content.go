@@ -147,6 +147,18 @@ func protocolContent(v any, route string) (any, error) {
 				text = title + "\n" + text
 			}
 			vision = true
+		case "tool_reference":
+			// Claude Code's inline-tools beta returns deferred tool names as
+			// tool_reference blocks inside tool results. Upstream already gets
+			// every tool definition, so keep a readable reference placeholder.
+			if route != "messages" {
+				return nil, errProtocolContent
+			}
+			name, isString := m["tool_name"].(string)
+			if !isString || strings.TrimSpace(name) == "" {
+				return nil, errProtocolContent
+			}
+			text = "tool_reference: " + name + "\n"
 		default:
 			return nil, errProtocolContent
 		}

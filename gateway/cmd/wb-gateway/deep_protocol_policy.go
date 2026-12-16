@@ -83,8 +83,16 @@ func protocolHints(route string, body, out protocolObject) error {
 		if v := body["context_management"]; v != nil {
 			m := chatMap(v)
 			edits, ok := m["edits"].([]any)
-			if !ok || len(edits) != 0 || !protocolKeys(m, "edits") {
+			if !ok || !protocolKeys(m, "edits") {
 				return errProtocolField
+			}
+			// Context-editing hints are local to the Anthropic wire and are not
+			// forwarded upstream. Accept well-formed edits instead of rejecting
+			// clients (Claude Code sends clear_thinking_20251015 by default).
+			for _, edit := range edits {
+				if chatMap(edit) == nil {
+					return errProtocolField
+				}
 			}
 		}
 		if v := chatMap(body["metadata"])["user_id"]; v != nil {

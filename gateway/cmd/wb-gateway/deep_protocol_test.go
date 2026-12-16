@@ -211,6 +211,26 @@ func TestDeepProtocolMessagesBlocks(t *testing.T) {
 	}
 }
 
+func TestDeepProtocolMessagesToolReference(t *testing.T) {
+	_, out := protocolTestPlan(t, "messages", `{
+ "max_tokens":128,
+ "messages":[{"role":"user","content":"find tools"},
+ {"role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"ToolSearch","input":{"query":"select:TaskStop"}}]},
+ {"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":[{"type":"tool_reference","tool_name":"TaskStop"},{"type":"tool_reference","tool_name":"WebFetch"}]}]}],
+ "tools":[{"name":"ToolSearch","input_schema":{"type":"object"}},{"name":"TaskStop","description":"stop","input_schema":{"type":"object"},"defer_loading":true}]}`, "deepseek-v4.1-flash")
+	msgs := chatList(out["messages"])
+	if len(msgs) != 4 {
+		t.Fatal(msgs)
+	}
+	result := chatMap(msgs[3])
+	if result["role"] != "tool" || result["tool_call_id"] != "call_1" || result["content"] != "tool_reference: TaskStop\ntool_reference: WebFetch\n" {
+		t.Fatal(result)
+	}
+	if len(chatList(out["tools"])) != 2 {
+		t.Fatal(out["tools"])
+	}
+}
+
 func TestDeepProtocolMultimodal(t *testing.T) {
 	for route, raw := range map[string]string{
 		"chat":      `{"messages":[{"role":"user","content":[{"type":"text","text":"hi"},{"type":"image_url","image_url":{"url":"data:image/png;base64,YWJj"}}]}]}`,
@@ -257,6 +277,9 @@ func TestDeepProtocolReject(t *testing.T) {
 		{"responses", `{"input":"x","tools":[{"type":"function","name":"x","parameters":{"$ref":"https://invalid"}}]}`},
 		{"messages", `{"messages":[{"role":"user","content":[{"type":"document","source":{"type":"base64","data":"abc"}}]}]}`},
 		{"messages", `{"messages":[{"role":"user","content":"x"}],"tools":[{"type":"web_search_20250305","name":"web_search"}]}`},
+		{"messages", `{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"tool_reference","tool_name":1}]}]}]}`},
+		{"messages", `{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"tool_reference","tool_name":" "}]}]}]}`},
+		{"chat", `{"messages":[{"role":"tool","tool_call_id":"t","content":[{"type":"tool_reference","tool_name":"TaskStop"}]}]}`},
 		{"messages", `{"messages":[{"role":"user","content":"x"}],"store":false}`},
 		{"messages", `{"messages":[{"role":"user","content":"x"}],"prompt_cache_retention":"24h"}`},
 	} {

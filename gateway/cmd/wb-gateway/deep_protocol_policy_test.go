@@ -12,7 +12,7 @@ func TestDeepProtocolPolicy(t *testing.T) {
 	for _, tc := range []struct{ route, raw string }{
 		{"chat", `{"messages":[{"role":"system","content":"A"},{"role":"developer","content":"B"},{"role":"user","content":"C"}],"reasoning":{"effort":"AUDIT"},"modalities":["text"],"user":"client"}`},
 		{"responses", `{"instructions":"A","input":[{"role":"developer","content":"B"},{"role":"user","content":"C"}],"background":false,"max_tool_calls":2,"reasoning":{"effort":"audit"},"safety_identifier":"local","user":"client"}`},
-		{"messages", `{"system":"A","messages":[{"role":"developer","content":"B"},{"role":"user","content":"C"}],"output_config":{"effort":"audit"},"metadata":{"user_id":"client"},"context_management":{"edits":[]},"speed":"standard","cache_control":{"type":"ephemeral"}}`},
+		{"messages", `{"system":"A","messages":[{"role":"developer","content":"B"},{"role":"user","content":"C"}],"output_config":{"effort":"audit"},"metadata":{"user_id":"client"},"context_management":{"edits":[{"type":"clear_thinking_20251015","keep":"all"}]},"speed":"standard","cache_control":{"type":"ephemeral"}}`},
 	} {
 		t.Run(tc.route, func(t *testing.T) {
 			body := protocolTestBody(t, tc.raw)
