@@ -24,6 +24,7 @@ type gateway struct {
 	queued, queueLimit                            int
 	wait                                          time.Duration
 	upstream                                      *http.Transport
+	wire                                          *rawWireTransport
 	mode                                          string
 	pending                                       int
 	attempts, unacked                             uint64

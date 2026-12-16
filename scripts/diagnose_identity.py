@@ -13,9 +13,10 @@ Examples:
   python scripts/diagnose_identity.py --realm cn --uid <uid-prefix>
   python scripts/diagnose_identity.py --accounts-dir accounts --json
 
-The `x-stainless-*` family belongs to the official CLI / OpenAI Node SDK
-profile.  It is not sent by the WorkBuddy desktop or VSCode profiles, so
-`WB_IDENTITY_OS` and `WB_IDENTITY_ARCH` only affect the CLI profile.
+The `x-stainless-*` family belongs to the official WorkBuddy desktop sidecar
+(@genie/agent-cli) and CLI profiles via OpenAI Node SDK 7.39.0.  It is not
+sent by the VSCode extension profile, so `WB_IDENTITY_OS` and
+`WB_IDENTITY_ARCH` affect desktop and CLI headers only.
 """
 
 import argparse
@@ -134,12 +135,13 @@ def collect(accounts_dir, uid=None, realm=None, product=None,
         accounts = [a for a in accounts if a.realm == realm]
     rows = [inspect_account(a, product=product, model=model) for a in accounts]
     notes = []
-    if product == wb_identity.PRODUCT_CLI or any(
-            row["product"] == wb_identity.PRODUCT_CLI for row in rows):
-        notes.append("x-stainless-* is sent by the CLI identity only.")
-        notes.append("On CLI, WB_IDENTITY_OS / WB_IDENTITY_ARCH override the SDK host fields.")
+    if product in (wb_identity.PRODUCT_CLI, wb_identity.PRODUCT_DESKTOP) or any(
+            row["product"] in (wb_identity.PRODUCT_CLI, wb_identity.PRODUCT_DESKTOP)
+            for row in rows):
+        notes.append("x-stainless-* is sent by the WorkBuddy desktop sidecar and CLI identities.")
+        notes.append("On desktop / CLI, WB_IDENTITY_OS / WB_IDENTITY_ARCH override the SDK host fields.")
     else:
-        notes.append("The selected identities do not send x-stainless-*; "
+        notes.append("The selected VSCode identity does not send x-stainless-*; "
                      "WB_IDENTITY_OS / WB_IDENTITY_ARCH do not change these headers.")
     return {
         "ok": True,

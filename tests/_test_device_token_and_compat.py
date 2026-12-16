@@ -191,25 +191,25 @@ class DesktopChatCompatTests(unittest.TestCase):
         self.temp.cleanup()
 
     def assert_compat_headers(self, headers):
-        self.assertEqual(headers["X-Agent-Runtime"], "local-agent")
+        self.assertEqual(headers["X-Agent-Runtime"], "other")
         self.assertEqual(
             headers["baggage"],
-            "buddyId=,buddyName=,codebuddy.session_id=%s,"
+            "codebuddy.session_id=%s,"
             "codebuddy.conversation_request_id=%s" % (
                 headers["X-Conversation-ID"],
                 headers["X-Conversation-Request-ID"],
             ),
         )
+        self.assertEqual(headers["x-stainless-runtime"], "node")
         self.assertNotIn("x-stainless-timeout", headers)
 
-    def test_environment_switch_adds_runtime_and_baggage(self):
+    def test_official_identity_headers_are_always_sent(self):
         account = wb_accounts.Account({
             "uid": "uid-env",
             "accessToken": "fixture-token",
             "realm": "cn",
             "product": "workbuddy",
         })
-        os.environ["WB_DESKTOP_CHAT_COMPAT"] = "1"
         self.assert_compat_headers(account.headers())
 
     def test_persisted_switch_reaches_account_headers(self):
@@ -228,8 +228,8 @@ class DesktopChatCompatTests(unittest.TestCase):
         self.assert_compat_headers(account.headers())
 
         os.environ["WB_DESKTOP_CHAT_COMPAT"] = "0"
-        self.assertNotIn("X-Agent-Runtime", account.headers())
-        self.assertNotIn("baggage", account.headers())
+        # 5.12.5 起桌面端默认就是官方 SDK 形态，旧 compat 开关不再删掉指纹头。
+        self.assert_compat_headers(account.headers())
 
 
 class ConversationFieldInjectionTests(unittest.TestCase):
@@ -257,7 +257,7 @@ class ConversationFieldInjectionTests(unittest.TestCase):
         self.assertEqual(
             out["messages"][3]["conversationRequestId"], "request-id"
         )
-        self.assertTrue(out["messages"][3]["startsNewUserRequest"])
+        self.assertNotIn("startsNewUserRequest", out["messages"][3])
         self.assertEqual(out["messages"][3]["agent"], "cli")
         self.assertEqual(
             [message.get("conversationRequestId")

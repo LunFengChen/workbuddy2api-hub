@@ -19,6 +19,7 @@ suite pins the prefix mapping that replaces that layer:
 Run with: python tests/_test_claude_model_alias.py
 No upstream credentials or network access are used.
 """
+import gzip
 import json
 import os
 import sys
@@ -286,7 +287,10 @@ class OutboundTests(unittest.TestCase):
         handler = _Handler()
 
         def urlopen(req, timeout=30, proxy=""):
-            body = json.loads(req.data.decode("utf-8"))
+            raw = req.data
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            body = json.loads(raw.decode("utf-8"))
             seen.update(body)
             return _Response()
 

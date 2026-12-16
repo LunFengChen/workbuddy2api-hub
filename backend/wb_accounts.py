@@ -2643,17 +2643,8 @@ class Account(object):
                 accounts_dir) if accounts_dir else "auto"),
             accounts_dir=accounts_dir,
         )
-        if self.is_cli_identity() or (
-                self.product == wb_identity.PRODUCT_DESKTOP
-                and wb_identity.desktop_chat_compat_enabled(accounts_dir)):
-            # Opt-in desktop chat uses the SDK profile, not the billing web profile.
-            # 官方 CLI 的 chat 请求由 OpenAI Node SDK 发出：浏览器头一个都没有
-            # （X-Requested-With 也没有），Accept 就是 application/json。
-            headers = {
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            }
-        else:
+        product = wb_identity.normalize_product(self.product)
+        if product == wb_identity.PRODUCT_VSCODE:
             headers = {
                 "Content-Type": "application/json",
                 "Accept": "application/json, text/plain, */*",
@@ -2662,6 +2653,13 @@ class Account(object):
                 "Referer": cfg["origin"] + "/",
                 "X-CodeBuddy-Request": "1",
                 "Accept-Language": "en-US" if self.realm == "intl" else "zh-CN",
+            }
+        else:
+            # 5.12.5 桌面 sidecar / CLI 2.181.0：OpenAI Node SDK 形态，Accept
+            # 就是 application/json，无 Origin / Referer / Accept-Language。
+            headers = {
+                "Accept": "application/json",
+                "Content-Type": "application/json",
             }
         headers.update(identity)
         # 国际版不发 X-Device-Token（#448）；国内版保留真实 token 语义。
@@ -3499,18 +3497,18 @@ class Account(object):
             "reasoning_effort": "none",
         }
         req_body = wb_proxy.build_upstream_body(body)
-        # 官方 CLI 的 chat 请求体：gzip + cache_retention（紧凑 JSON 由传输层统一
-        # 处理，本 PR 不重复实现）；桌面端 / VSCode 维持原请求体（VSCode 的
-        # RequestBodyGzip 有 feature 开关、主 chat 是否压仍待抓包确认）。
-        cli_identity = self.is_cli_identity()
-        if cli_identity:
-            req_body = {k: v for k, v in req_body.items()
-                        if k not in wb_identity.CLI_BODY_DROP_FIELDS}
-            req_body["cache_retention"] = wb_identity.CLI_CACHE_RETENTION
-            headers["Content-Encoding"] = wb_identity.REQUEST_CONTENT_ENCODING
-        data = json.dumps(req_body, ensure_ascii=False).encode("utf-8")
-        if cli_identity:
-            data = wb_identity.gzip_body(data)
+        # 5.12.5 桌面 sidecar / CLI 2.181.0 的 chat 请求体：紧凑 JSON +
+        # gzip（固定 Node 头）+ cache_retention/reasoning_summary/extra_vars，
+        # 最后一条 user 消息补 conversationRequestId/agent。VSCode 也 gzip。
+        product = wb_identity.normalize_product(self.product)
+        if product != wb_identity.PRODUCT_VSCODE:
+            req_body = wb_identity.prepare_chat_body(
+                req_body, headers.get("X-Conversation-ID"),
+                headers.get("X-Conversation-Request-ID"), model,
+                headers.get("User-Agent", ""))
+        headers["Content-Encoding"] = wb_identity.REQUEST_CONTENT_ENCODING
+        data = wb_proxy.encode_upstream_body(req_body)
+        data = wb_identity.gzip_body(data)
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
         # 与 open_upstream 的 chat 路径同口径：头名原样上线（Request.add_header 会
         # 先 capitalize，所以有序原名单独挂在请求上给池路径用）。

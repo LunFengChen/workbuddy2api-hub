@@ -5,6 +5,7 @@ No upstream credentials or outbound network are used.
 """
 import datetime
 import io
+import gzip
 import json
 import os
 import sys
@@ -253,7 +254,10 @@ class DegradedRetryTests(unittest.TestCase):
                     pass
 
             def fake_urlopen(req, timeout=30, proxy=""):
-                bodies.append(json.loads(req.data.decode("utf-8")))
+                raw = req.data
+                if raw[:2] == b"\x1f\x8b":
+                    raw = gzip.decompress(raw)
+                bodies.append(json.loads(raw.decode("utf-8")))
                 if len(bodies) == 1:
                     raise urllib.error.HTTPError(
                         "https://upstream.invalid", 403, "forbidden", {},

@@ -3,6 +3,7 @@
 
 Run with: python tests/_test_model_fallback.py
 """
+import gzip
 import io
 import json
 import os
@@ -150,7 +151,10 @@ class OpenUpstreamFallbackTests(unittest.TestCase):
         tried_models = []
 
         def fake_urlopen(req, timeout=None, proxy=None):
-            body = json.loads(req.data.decode("utf-8"))
+            raw = req.data
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            body = json.loads(raw.decode("utf-8"))
             tried_models.append(body["model"])
             if body["model"] in ("deepseek-v4.1-flash-sg", "glm-5.3"):
                 raise urllib.error.HTTPError(
@@ -179,7 +183,10 @@ class OpenUpstreamFallbackTests(unittest.TestCase):
         tried_models = []
 
         def fake_urlopen(req, timeout=None, proxy=None):
-            body = json.loads(req.data.decode("utf-8"))
+            raw = req.data
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            body = json.loads(raw.decode("utf-8"))
             tried_models.append(body["model"])
             if body["model"] == "deepseek-v4.1-flash-sg":
                 raise urllib.error.HTTPError(
@@ -208,7 +215,10 @@ class OpenUpstreamFallbackTests(unittest.TestCase):
         tried_models = []
 
         def fake_11140(req, timeout=None, proxy=None):
-            body = json.loads(req.data.decode("utf-8"))
+            raw = req.data
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            body = json.loads(raw.decode("utf-8"))
             tried_models.append(body["model"])
             raise urllib.error.HTTPError(
                 req.full_url, 403, "Forbidden", {},

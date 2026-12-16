@@ -350,28 +350,34 @@ if len(upstream.calls) >= 2:
           == PAYLOAD["model"])
 
 print()
-print("[8] the desktop / CLI identities are untouched")
+print("[8] the desktop / CLI identities match 5.12.5 / CLI 2.181.0")
 d = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok",
                                        model="ignored")
-check("desktop UA is the 5.11.7 capture",
-      d.get("User-Agent") == "WorkBuddy/5.11.7 workbuddy-ai/5.11.7 CLI/2.176.0",
+check("desktop UA is the 5.12.5 capture",
+      d.get("User-Agent") == "WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0",
       d.get("User-Agent"))
 check("desktop carries X-Client-* headers",
-      d.get("X-Client-Version") == "5.11.7"
+      d.get("X-Client-Version") == "5.12.5"
       and d.get("X-Client-Product") == "workbuddy-ai"
-      and d.get("X-Client-Platform") in ("windows", "darwin", "linux"),
-      d.get("X-Client-Product"))
+      and d.get("X-Client-Platform") == "macos",
+      (d.get("X-Client-Version"), d.get("X-Client-Product"),
+       d.get("X-Client-Platform")))
 check("desktop keeps Request-ID = Message-ID",
       d.get("X-Request-ID") == d.get("X-Conversation-Message-ID"))
-check("desktop keeps its traceparent and three-segment b3",
+check("desktop has traceparent, four-segment b3 and a parent span",
       str(d.get("traceparent", "")).startswith("00-")
-      and len(str(d.get("b3", "")).split("-")) == 3, d.get("b3"))
+      and len(str(d.get("b3", "")).split("-")) == 4
+      and d.get("X-B3-ParentSpanId"), d.get("b3"))
+check("desktop carries the SDK x-stainless family (no timeout)",
+      d.get("x-stainless-package-version") == "7.39.0"
+      and d.get("x-stainless-os") == "MacOS"
+      and "x-stainless-timeout" not in d)
 check("desktop does not get X-Model-ID / X-Product-Version / X-Request-Trace-Id",
       "X-Model-ID" not in d and "X-Product-Version" not in d
       and "X-Request-Trace-Id" not in d)
 c = wb_identity.build_identity_headers("cli", "intl", "u1", "tok", model="ignored")
-check("CLI UA stays CLI/2.168.2 CodeBuddy/2.168.2",
-      c.get("User-Agent") == "CLI/2.168.2 CodeBuddy/2.168.2", c.get("User-Agent"))
+check("CLI UA is CLI/2.181.0 CodeBuddy/2.181.0",
+      c.get("User-Agent") == "CLI/2.181.0 CodeBuddy/2.181.0", c.get("User-Agent"))
 check("CLI keeps Request-ID = Message-ID",
       c.get("X-Request-ID") == c.get("X-Conversation-Message-ID"))
 check("CLI does not get X-Model-ID / X-Request-Trace-Id",

@@ -241,7 +241,8 @@ class OpenUpstreamAttachTests(unittest.TestCase):
             }, target_realm="intl")
         exc = ctx.exception
         self.assertTrue(exc.wb_outbound_body)
-        self.assertEqual(exc.wb_outbound_encoding, "identity")
+        self.assertEqual(exc.wb_outbound_encoding, "gzip")
+        self.assertIn(b"attach-me", gzip.decompress(exc.wb_outbound_body))
         self.assertIn("Authorization", exc.wb_outbound_headers)
         self.assertTrue(exc.wb_outbound_url.endswith("/chat/completions"))
         self.assertEqual(exc.wb_outbound_product, "workbuddy")

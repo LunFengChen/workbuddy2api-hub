@@ -40,28 +40,28 @@ class DefaultVersionTests(unittest.TestCase):
 
     def test_verified_defaults(self):
         self.assertEqual(wb_identity.desktop_ua("intl"),
-                         "WorkBuddy/5.11.7 workbuddy-ai/5.11.7 CLI/2.176.0")
+                         "WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0")
         self.assertEqual(wb_identity.desktop_ua("cn"),
                          "WorkBuddy/5.11.3 WorkBuddy/5.11.3 CLI/2.176.0")
         defaults = wb_identity.default_versions()
-        self.assertEqual(defaults["desktop_intl"], "5.11.7")
-        self.assertEqual(defaults["desktop_cli"], "2.176.0")
+        self.assertEqual(defaults["desktop_intl"], "5.12.5")
+        self.assertEqual(defaults["desktop_cli"], "2.181.0")
         self.assertEqual(defaults["desktop_cli_cn"], "2.176.0")
         self.assertEqual(wb_identity.vscode_ua(),
                          "VSCode/1.119.0 CodeBuddy/4.12.39997873")
-        self.assertEqual(wb_identity.cli_version(), "2.168.2")
-        self.assertEqual(wb_identity.sdk_version(), "6.25.0")
+        self.assertEqual(wb_identity.cli_version(), "2.181.0")
+        self.assertEqual(wb_identity.sdk_version(), "7.39.0")
         self.assertEqual(wb_identity.node_version(), "v22.21.1")
 
     def test_desktop_client_headers_sent_on_both_realms(self):
         intl_h = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
-        self.assertEqual(intl_h.get("X-Client-Version"), "5.11.7")
+        self.assertEqual(intl_h.get("X-Client-Version"), "5.12.5")
         self.assertEqual(intl_h.get("X-Client-Product"), "workbuddy-ai")
-        self.assertIn(intl_h.get("X-Client-Platform"), ("windows", "darwin", "linux"))
+        self.assertEqual(intl_h.get("X-Client-Platform"), "macos")
         cn_h = wb_identity.build_identity_headers("workbuddy", "cn", "u1", "tok")
         self.assertEqual(cn_h.get("X-Client-Version"), "5.11.3")
         self.assertEqual(cn_h.get("X-Client-Product"), "WorkBuddy")
-        self.assertIn(cn_h.get("X-Client-Platform"), ("windows", "darwin", "linux"))
+        self.assertEqual(cn_h.get("X-Client-Platform"), "macos")
 
     def test_desktop_override_changes_both_version_and_ua(self):
         wb_identity.configure_versions({"desktop_cn": "9.9.9"})
@@ -69,7 +69,7 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertIn("WorkBuddy/9.9.9 WorkBuddy/9.9.9",
                       wb_identity.desktop_ua("cn"))
         # The other realm keeps its default.
-        self.assertEqual(wb_identity.desktop_version("intl"), "5.11.7")
+        self.assertEqual(wb_identity.desktop_version("intl"), "5.12.5")
 
     def test_vscode_and_cli_overrides(self):
         wb_identity.configure_versions({"vscode_product": "1.2.3",
@@ -89,9 +89,9 @@ class DefaultVersionTests(unittest.TestCase):
         for realm in ("cn", "intl"):
             self.assertTrue(wb_identity.desktop_ua(realm).endswith("CLI/9.0.0"))
         wb_identity.configure_versions({})
-        self.assertEqual(wb_identity.desktop_version("intl"), "5.11.7")
+        self.assertEqual(wb_identity.desktop_version("intl"), "5.12.5")
         self.assertTrue(wb_identity.desktop_ua("cn").endswith("CLI/2.176.0"))
-        self.assertTrue(wb_identity.desktop_ua("intl").endswith("CLI/2.176.0"))
+        self.assertTrue(wb_identity.desktop_ua("intl").endswith("CLI/2.181.0"))
 
 
 class SettingTests(unittest.TestCase):
@@ -188,11 +188,16 @@ class DesktopChatProfileTests(unittest.TestCase):
         return wb_accounts.Account({"uid": "desktop-fixture", "accessToken": "fixture",
                                     "product": product, "realm": realm}, path=None)
 
-    def test_default_retains_legacy_profile(self):
+    def test_default_is_official_sdk_profile(self):
         headers = self.account().headers()
-        self.assertIn("Origin", headers)
-        self.assertNotIn("x-stainless-runtime", headers)
-        self.assertNotIn("X-B3-ParentSpanId", headers)
+        self.assertNotIn("Origin", headers)
+        self.assertEqual(headers["Accept"], "application/json")
+        self.assertEqual(headers["X-Requested-With"], "XMLHttpRequest")
+        self.assertEqual(headers["x-codebuddy-request"], "1")
+        self.assertEqual(headers["x-stainless-runtime"], "node")
+        self.assertEqual(headers["X-Agent-Runtime"], "other")
+        self.assertTrue(headers["X-B3-ParentSpanId"])
+        self.assertNotIn("x-stainless-timeout", headers)
 
     def test_only_explicit_one_enables_profile(self):
         for value in ("0", "false", "true", "yes", ""):
@@ -203,20 +208,20 @@ class DesktopChatProfileTests(unittest.TestCase):
         self.assertTrue(wb_identity.desktop_chat_compat_enabled())
 
     def test_desktop_realms_use_sdk_not_browser_headers(self):
-        os.environ["WB_DESKTOP_CHAT_COMPAT"] = "1"
         for realm in ("cn", "intl"):
             with self.subTest(realm=realm):
                 headers = self.account(realm=realm).headers()
                 self.assertEqual(headers["Accept"], "application/json")
                 self.assertEqual(headers["Authorization"], "Bearer fixture")
                 self.assertEqual(headers["X-User-Id"], "desktop-fixture")
-                for name in ("Origin", "Referer", "Accept-Language", "X-Requested-With",
+                self.assertEqual(headers["X-Requested-With"], "XMLHttpRequest")
+                self.assertEqual(headers["x-codebuddy-request"], "1")
+                for name in ("Origin", "Referer", "Accept-Language",
                              "X-CodeBuddy-Request", "X-Machine-ID", "X-Session-ID"):
                     self.assertNotIn(name, headers)
 
     def test_sdk_headers_respect_existing_runtime_overrides(self):
-        os.environ.update(WB_DESKTOP_CHAT_COMPAT="1", WB_IDENTITY_OS="Linux",
-                          WB_IDENTITY_ARCH="arm64")
+        os.environ.update(WB_IDENTITY_OS="Linux", WB_IDENTITY_ARCH="arm64")
         wb_identity.configure_versions({"sdk": "9.1.0", "node": "v23.0.0"})
         headers = self.account().headers()
         for name, value in {"lang": "js", "package-version": "9.1.0", "os": "Linux",
@@ -226,7 +231,6 @@ class DesktopChatProfileTests(unittest.TestCase):
         self.assertNotIn("x-stainless-timeout", headers)
 
     def test_b3_relationships_and_parent_are_consistent(self):
-        os.environ["WB_DESKTOP_CHAT_COMPAT"] = "1"
         headers = self.account().headers()
         trace, span, sampled, parent = headers["b3"].split("-")
         self.assertEqual(headers["X-B3-TraceId"], trace)
@@ -249,12 +253,10 @@ class DesktopChatProfileTests(unittest.TestCase):
                                  {k: after.get(k) for k in stable})
 
     def test_missing_device_token_is_not_invented(self):
-        os.environ["WB_DESKTOP_CHAT_COMPAT"] = "1"
         self.assertNotIn("X-Device-Token", self.account().headers())
         self.assertNotIn("X-Device-Token-Error", self.account().headers())
 
     def test_real_device_token_preserves_realm_boundary(self):
-        os.environ["WB_DESKTOP_CHAT_COMPAT"] = "1"
         with mock.patch.object(wb_accounts.Account, "_device_token", return_value="real-fixture"):
             self.assertEqual(self.account().headers()["X-Device-Token"], "real-fixture")
             self.assertNotIn("X-Device-Token", self.account(realm="intl").headers())
@@ -293,15 +295,16 @@ class DiagnoseIdentityTests(unittest.TestCase):
         self.assertIn("x-stainless-os", row["stainless_headers"])
         self.assertEqual(row["headers"]["Authorization"], "Bearer [REDACTED]")
         self.assertNotIn("sk-secret", json.dumps(data, ensure_ascii=False))
-        self.assertIn("x-stainless-* is sent by the CLI identity only.",
+        self.assertIn("x-stainless-* is sent by the WorkBuddy desktop sidecar and CLI identities.",
                       data["notes"])
 
-    def test_desktop_preview_has_no_stainless_and_says_the_override_is_irrelevant(self):
+    def test_desktop_preview_includes_stainless_like_the_official_sidecar(self):
         data = self.module.collect(self.dir, product="workbuddy")
         row = data["accounts"][0]
         self.assertEqual(row["product"], "workbuddy")
-        self.assertEqual(row["stainless_headers"], [])
-        self.assertTrue(any("do not send x-stainless-*" in note
+        self.assertEqual(len(row["stainless_headers"]), 7)
+        self.assertIn("x-stainless-os", row["stainless_headers"])
+        self.assertTrue(any("WorkBuddy desktop sidecar and CLI" in note
                             for note in data["notes"]))
 
     def test_no_accounts_still_returns_environment(self):

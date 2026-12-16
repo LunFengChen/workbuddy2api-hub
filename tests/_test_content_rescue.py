@@ -3,6 +3,7 @@
 
 Run with: python tests/_test_content_rescue.py
 """
+import gzip
 import io
 import json
 import os
@@ -175,7 +176,10 @@ class OpenUpstreamRescueTests(unittest.TestCase):
         sent_bodies = []
 
         def fake_urlopen(req, timeout=None, proxy=None):
-            body = json.loads(req.data.decode("utf-8"))
+            raw = req.data
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            body = json.loads(raw.decode("utf-8"))
             sent_bodies.append(body)
             sys_msg = body["messages"][0]["content"]
             if "FINGERPRINT-BAD" in sys_msg:
@@ -222,7 +226,10 @@ class OpenUpstreamRescueTests(unittest.TestCase):
         sent_systems = []
 
         def fake_urlopen(req, timeout=None, proxy=None):
-            body = json.loads(req.data.decode("utf-8"))
+            raw = req.data
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            body = json.loads(raw.decode("utf-8"))
             sys_txt = body["messages"][0]["content"]
             sent_systems.append(sys_txt)
             if sys_txt == wb_prompt.DEGRADED_PROMPT:
@@ -280,7 +287,10 @@ class OpenUpstreamRescueTests(unittest.TestCase):
         P.POOL = _StubPool([acc])
 
         def fake_urlopen(req, timeout=None, proxy=None):
-            body = json.loads(req.data.decode("utf-8"))
+            raw = req.data
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            body = json.loads(raw.decode("utf-8"))
             if body["model"].startswith("deepseek-v4.1-flash"):
                 raise urllib.error.HTTPError(
                     req.full_url, 429, "Too Many Requests", {},

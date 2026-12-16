@@ -7,9 +7,9 @@
      - X-Product: SaaS
      - X-Agent-Intent: craft、X-Agent-Purpose: conversation、X-Agent-Type: main
      - 国际版端点: www.workbuddy.ai
-       实测 5.9.4（本机桌面客户端 5.9.4 日志 + app.asar 解包，账号 uid 已脱敏）:
-         X-IDE-Version: 5.9.4
-         User-Agent: WorkBuddy/5.9.4 workbuddy-ai/5.9.4 CLI/2.165.0
+       实测 5.12.5（官方 WorkBuddy AI 5.12.5 国际版桌面端 + 内置 CLI 2.181.0）:
+         X-IDE-Version: 5.12.5
+         User-Agent: WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0
      - 国内版端点: copilot.tencent.com（无对应抓包，维持 5.5.6 与原 UA）
 
   2. 官方 VSCode 扩展 (vscode / vsc):
@@ -27,14 +27,14 @@
        hub 没有宿主，默认 1.119.0，可用 WB_VSCODE_IDE_VERSION 覆盖。
 
   3. 官方 CodeBuddy CLI (cli):
-     - X-IDE-Type / X-IDE-Name: CLI、X-IDE-Version: 2.168.2
+     - X-IDE-Type / X-IDE-Name: CLI、X-IDE-Version: 2.181.0
      - X-Product: SaaS
      - X-Agent-Intent: craft、X-Agent-Purpose: conversation、X-Agent-Type: main、
        X-Agent-Runtime: other
-     - UA: CLI/2.168.2 CodeBuddy/2.168.2（官方 buildUserAgent：platform 段 +
+     - UA: CLI/2.181.0 CodeBuddy/2.181.0（官方 buildUserAgent：platform 段 +
        productName 段；adapter 先删掉 SDK 的 user-agent，CLI 也没有
        userAgentExtension，所以没有第三段）
-     - OpenAI Node SDK 6.25.0 的 x-stainless-* 指纹头（见
+     - OpenAI Node SDK 7.39.0 的 x-stainless-* 指纹头（见
        cli_stainless_headers()；OS/arch/node 版本默认取宿主，可用
        WB_IDENTITY_OS / WB_IDENTITY_ARCH / WB_IDENTITY_NODE_VERSION 覆盖）
      - X-Private-Data：个人号 false、企业号 true（官方 getCustomHeaders 默认值）
@@ -45,7 +45,7 @@
      - 国际版端点: www.workbuddy.ai（官方 product.json 是 www.codebuddy.ai；本网关
        因解析不了 codebuddy.ai 走 workbuddy.ai，属已知 endpoint 差异），国内版
        端点: copilot.tencent.com
-     取值来源：官方 npm 包 @tencent-ai/codebuddy-code 2.168.2 解包核对
+     取值来源：官方 WorkBuddy 5.12.5 桌面端内置 @genie/agent-cli 2.181.0 解包核对
      （product.json 的产品常量、dist 里的 header 常量 / buildUserAgent /
      请求头组装 / 请求体处理器）。
 
@@ -58,20 +58,22 @@ code 11-128（`conversation id missing`）。ID 形态按 5.8.4 实测：会话 
 import gzip
 import hashlib
 import io
+import json
 import os
 import platform
 import secrets
 import threading
 import time
 import uuid
+import zlib
 
 import wb_settings
 
-# 5.11.7 实测（国际版桌面客户端 5.11.7 真机抓包）: 对话请求的版本号与 UA。
-# UA 末段 CLI/2.176.0 是客户端内置 CLI 的版本（cli/package.json），不是桌面端
-# 自己的版本。
-DESKTOP_VERSION_INTL = "5.11.7"
-DESKTOP_CLI_INTL = "2.176.0"
+# 5.12.5 实测（国际版桌面客户端 5.12.5 官方包 + 真机抓包）: 对话请求的版本号与 UA。
+# UA 末段 CLI/2.181.0 是客户端内置 CLI 的版本（@genie/agent-cli package.json），
+# 不是桌面端自己的版本。
+DESKTOP_VERSION_INTL = "5.12.5"
+DESKTOP_CLI_INTL = "2.181.0"
 # 对话请求由客户端内置 CLI 子进程发出，该进程带 CLIENT_INFO_IDE_TYPE=WorkBuddy
 # （sidecar-manager.js 硬编码），buildUserAgent 里 platform 段取它、application
 # 段取 product.json 的 applicationName（国际版为 workbuddy-ai），所以首段是大写
@@ -88,10 +90,11 @@ DESKTOP_UA_CN = (
     f"WorkBuddy/{DESKTOP_VERSION_CN} WorkBuddy/{DESKTOP_VERSION_CN} CLI/{DESKTOP_CLI_CN}"
 )
 
-#: 官方 CodeBuddy CLI 的版本号：npm 包 @tencent-ai/codebuddy-code 的 package
-#: version。product.json 没有覆盖 platformVersion / productVersion，所以
-#: buildUserAgent 的两段（CLI / CodeBuddy）都用它。2.168.2 为官方包解包核对值。
-DEFAULT_IDE_VERSION = "2.168.2"
+#: 官方 CodeBuddy CLI 的版本号：npm 包 @genie/agent-cli 的 package version。
+#: product.json 没有覆盖 platformVersion / productVersion，所以
+#: buildUserAgent 的两段（CLI / CodeBuddy）都用它。2.181.0 为官方 5.12.5
+#: 桌面端内置 CLI 解包核对值。
+DEFAULT_IDE_VERSION = "2.181.0"
 #: 官方 CLI 的 UA 公式（dist 里的 buildUserAgent）：
 #:   <platform>/<platformVersion> + <applicationName|productName>/<productVersion>
 #:   + 可选 userAgentExtension
@@ -99,28 +102,25 @@ DEFAULT_IDE_VERSION = "2.168.2"
 #: 为空；CLI 没有 CLIENT_INFO_USER_AGENT_EXTENSION，adapter 又会先删掉 SDK
 #: 的 `user-agent` 头（SDK 的 Headers 实例键已小写化），所以 buildUserAgent
 #: 的入参是空串，最终只有两段。
-#: 官方 CLI 的 chat 请求由 OpenAI Node SDK 6.25.0 发出，SDK 自带的一组
-#: X-Stainless-* 指纹头。值取自 SDK 6.25.0 的默认值；OS / Arch / Runtime-Version
-#: 本来由 SDK 按宿主机生成，这里默认取网关宿主（与 TLS/网络栈一致），可用
+#: 官方 CLI / 桌面 sidecar 的 chat 请求由 OpenAI Node SDK 7.39.0 发出，SDK
+#: 自带一组 x-stainless-* 指纹头。值取自 SDK 7.39.0 的默认值；抓包的官方
+#: 客户端运行在 macOS arm64 上（Electron 37 / Node v22.21.1），所以默认固定为
+#: MacOS / arm64，而不是跟随网关宿主的 Linux / x64。可用
 #: WB_IDENTITY_OS / WB_IDENTITY_ARCH / WB_IDENTITY_NODE_VERSION 覆盖。
-#: 头名按官方 wire 小写（SDK 的 Headers 迭代时键已小写化）。
+#: 头名按官方 wire 小写（SDK 的 Headers 迭代时键已小写化）。官方 SDK 不发
+#: x-stainless-timeout。
 def _identity_os():
     override = str(os.environ.get("WB_IDENTITY_OS") or "").strip()
     if override:
         return override
-    system = platform.system()
-    return {"Windows": "Windows", "Darwin": "MacOS", "Linux": "Linux"}.get(
-        system, system or "Linux")
+    return "MacOS"
 
 
 def _identity_arch():
     override = str(os.environ.get("WB_IDENTITY_ARCH") or "").strip()
     if override:
         return override
-    machine = (platform.machine() or "").lower()
-    return {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64",
-            "arm64": "arm64", "i386": "ia32", "i686": "ia32"}.get(
-        machine, machine or "x64")
+    return "arm64"
 
 
 def desktop_chat_compat_enabled(accounts_dir=None):
@@ -134,19 +134,18 @@ def desktop_chat_compat_enabled(accounts_dir=None):
 
 
 def cli_stainless_headers():
-    """官方 OpenAI Node SDK 6.25.0 的 x-stainless-* 指纹头。"""
+    """官方 OpenAI Node SDK 7.39.0 的 x-stainless-* 指纹头（无 timeout）。"""
     return {
-        "x-stainless-lang": "js",
-        "x-stainless-package-version": sdk_version(),
-        "x-stainless-os": _identity_os(),
         "x-stainless-arch": _identity_arch(),
+        "x-stainless-lang": "js",
+        "x-stainless-os": _identity_os(),
+        "x-stainless-package-version": sdk_version(),
+        "x-stainless-retry-count": "0",
         "x-stainless-runtime": "node",
         "x-stainless-runtime-version": (
             str(_VERSION_OVERRIDES.get("node") or "").strip()
             or str(os.environ.get("WB_IDENTITY_NODE_VERSION") or "").strip()
             or node_version()),
-        "x-stainless-retry-count": "0",
-        "x-stainless-timeout": "1200",
     }
 #: X-Agent-Runtime：官方枚举 AGENT_RUNTIMES = local-agent / cloud-agent /
 #: agent-agent；解析函数对未知/缺省值回 "other"（默认 other，可由 env 或
@@ -212,7 +211,7 @@ _VERSION_DEFAULTS = {
     "vscode_product": VSCODE_PRODUCT_VERSION,
     "vscode_ide": VSCODE_IDE_VERSION,
     "cli": DEFAULT_IDE_VERSION,
-    "sdk": "6.25.0",
+    "sdk": "7.39.0",
     "node": "v22.21.1",
 }
 #: 面板改过的版本号（settings.json 的 identity_versions）。只改发出去的字符串，
@@ -256,13 +255,13 @@ def desktop_ua(realm):
 
 
 def _client_platform():
-    """Lowercase OS platform token matching X-Client-Platform (windows/darwin/linux)."""
+    """Lowercase OS platform token matching X-Client-Platform (macos/windows/linux)."""
     name = _identity_os().strip().lower()
     if name in ("macos", "darwin"):
-        return "darwin"
+        return "macos"
     if name in ("windows", "win32"):
         return "windows"
-    return name or "linux"
+    return name or "macos"
 
 
 def desktop_client_headers(realm):
@@ -428,39 +427,36 @@ def new_turn_request_id():
 def gzip_body(data):
     """把已经序列化好的 chat 请求体 gzip 掉（官方 RequestBodyGzip 行为）。
 
-    productFeatures.RequestBodyGzip = true → 官方 CLI 的 chat 请求体默认 gzip，
-    并带 Content-Encoding: gzip（见 REQUEST_CONTENT_ENCODING）。gzip 头里的
-    mtime 固定成 0，同一请求体每次压出同样的字节（便于对拍/测试，不影响解码）。
-    请求体的 JSON 序列化本身不在本函数里：紧凑形态由传输层统一处理。
+    productFeatures.RequestBodyGzip = true → 官方 CLI / 桌面 sidecar 的 chat
+    请求体默认 gzip，并带 Content-Encoding: gzip。Node zlib 默认 level 6 的
+    gzip 头是固定字节 ``1f8b0800000000000003``（MTIME=0、XFL=0、OS=3 Unix）；
+    zlib.compressobj(wbits=31, level=6) 产出的头与负载与官方逐字节一致。
     """
-    buf = io.BytesIO()
-    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as fh:
-        fh.write(data)
-    return buf.getvalue()
+    comp = zlib.compressobj(level=6, method=zlib.DEFLATED, wbits=31)
+    return comp.compress(data) + comp.flush()
 
 
 def trace_headers(with_parent=False):
     """对话请求带的链路头族（traceparent / b3 / X-B3-* / X-Trace-ID）。
 
-    桌面端 5.8.4 抓包里 main 请求还带 X-B3-ParentSpanId（模型调用是会话根
-    span 的子 span），辅助请求不带；网关没有真实父子关系，桌面端维持原样
-    （with_parent=False）。官方 CLI 的对话请求是子 span，按官方结构补齐父
-    span 与 b3 第四段：with_parent=True。
+    5.12.5 桌面 sidecar 与 CLI 2.181.0 的 main 请求都是子 span：b3 四段、
+    X-B3-ParentSpanId 存在。网关没有真实父子关系，合成一个 per-request 父
+    span，保持各头同源。with_parent=False 仅保留给旧调用方。
     """
     trace = new_message_id()
     span = secrets.token_hex(8)
+    parent = secrets.token_hex(8)
     headers = {
-        "X-Trace-ID": trace,
         "traceparent": "00-%s-%s-01" % (trace, span),
-        "b3": "%s-%s-1" % (trace, span),
+        "b3": ("%s-%s-1-%s" % (trace, span, parent) if with_parent
+               else "%s-%s-1" % (trace, span)),
         "X-B3-TraceId": trace,
-        "X-B3-SpanId": span,
-        "X-B3-Sampled": "1",
     }
     if with_parent:
-        parent = secrets.token_hex(8)
         headers["X-B3-ParentSpanId"] = parent
-        headers["b3"] = "%s-%s-1-%s" % (trace, span, parent)
+    headers["X-B3-SpanId"] = span
+    headers["X-B3-Sampled"] = "1"
+    headers["X-Trace-ID"] = trace
     return headers
 
 
@@ -496,6 +492,26 @@ def vscode_trace_headers():
     }
 
 
+def anonymous_api_key_user(token):
+    """官方静态 API Key 的无用户态 UA/ID：anonymous_<key 末 8 位>。"""
+    text = str(token or "")
+    return "anonymous_" + text[-8:]
+
+
+def display_model_name(model):
+    """官方 growthEvent extra.requestModelName：按 - 分段首字母大写。"""
+    parts = str(model or "").split("-")
+    return "-".join((part[:1].upper() + part[1:]) if part else part
+                    for part in parts)
+
+
+def cli_version_from_ua(user_agent):
+    for field in str(user_agent or "").split():
+        if field.startswith("CLI/") and len(field) > 4:
+            return field[4:]
+    return DESKTOP_CLI_INTL
+
+
 def build_identity_headers(product, realm, uid, token,
                            conversation_id=None, enterprise_id="",
                            tenant_id="", department="",
@@ -503,97 +519,85 @@ def build_identity_headers(product, realm, uid, token,
                            private_data=None, accounts_dir=None):
     """回传这一轮要用的身分标头。product = 'workbuddy' (桌面端), 'vscode' 或 'cli'。
 
-    conversation_id 由调用方显式指定时优先使用；留空时按身分处理：
-      - CLI 身份按 (uid, session_key) 稳定派生（conversation_id_for），官方
-        客户端同一会话复用同一个 id；
-      - 桌面端 / VSCode 每次请求新生成（桌面端 UUIDv7，VSCode 是 32 位无连
-        字符 hex，官方 BaseAgent 的 `uuidv4().replace(/-/g, "")`）。
-    上游不拿这个 id 存历史——抓包后的实测里，同一 id 连发两轮、第二轮只带
-    system+user，模型仍答不出上一轮；换个新 id 结果一样。所以稳定与否不影响
-    模型行为，只影响出站请求「像不像官方客户端」。
+    桌面端 / CLI 走 5.12.5 / CLI 2.181.0 的官方 sidecar 形态：OpenAI Node SDK
+    7.39.0 的低写 x-stainless-*（无 timeout）、X-Requested-With、小写
+    x-codebuddy-request、baggage canonical、四段 b3 + parent、X-Agent-Runtime
+    other；静态 Key 用匿名用户 id 且不发 X-Domain。VSCode 保持扩展 4.12.
+    39997873 的既有形态（由 Account.headers 浏览器头分支配套）。
 
-    CLI 身份按官方语义处理（session_key / turn_request_id 只对它生效，桌面端 /
-    VSCode 分支不受影响）：
-      - X-Conversation-ID 按 (uid, session_key) 稳定，见 conversation_id_for；
-      - X-Conversation-Request-ID / X-Root-Request-ID 取调用方给的一轮 request
-        id（open_upstream 在重试循环外生成一次），整轮所有请求/重试复用；
-      - X-Request-ID = X-Conversation-Message-ID，每请求新生成。
-
-    model 只在 VSCode 身分上生效：官方扩展的 model-provider 在 model 请求上带
-    `X-Model-ID`（值就是本次请求的 model）与两个 monitor 时间戳。桌面端 / CLI
-    分支不受影响。
+    conversation_id 由调用方显式指定时优先使用；留空时：CLI / 桌面端新生成
+    带连字符 UUIDv7（CLI 在给了 session_key 时按 (uid, session_key) 稳定派生），
+    VSCode 新生成 32hex。CLI 的 turn_request_id 在重试循环外生成一次、整轮复用。
     """
     product = normalize_product(product)
     is_cn = (realm == "cn")
-
     explicit_conv = str(conversation_id or "").strip()
-    conv = explicit_conv or (new_message_id() if product == PRODUCT_VSCODE
-                             else new_conversation_id())
+    if product == PRODUCT_VSCODE:
+        conv = explicit_conv or new_message_id()
+    else:
+        conv = explicit_conv or new_conversation_id()
     msg_id = new_message_id()
-    # main 请求里 X-Conversation-Request-ID 与 X-Root-Request-ID 是同一个值，
-    # 且早于消息 id —— 一次 user send 开始时生成、该轮所有请求复用。
     conv_req_id = new_message_id()
     if product == PRODUCT_CLI:
-        # 官方 CLI 的两处会话标识（见 docstring）。桌面端 / VSCode 不吃这两个
-        # 参数，保持它们原有的「每请求现生成」行为。
-        if not str(conversation_id or "").strip():
+        if not explicit_conv:
             derived = conversation_id_for(uid, session_key)
             if derived:
                 conv = derived
         conv_req_id = str(turn_request_id or "").strip() or new_message_id()
 
+    static_auth = str(token or "").startswith(("ck_", "pt_"))
+    user_id = (anonymous_api_key_user(token)
+               if static_auth and product != PRODUCT_VSCODE
+               else str(uid or "anonymous"))
+
     if product == PRODUCT_DESKTOP:
         client_ver = desktop_version(realm)
-        chat_ua = desktop_ua(realm)
         headers = {
-            "X-Agent-Intent": "craft",
-            "X-Agent-Purpose": "conversation",
-            "X-Agent-Type": "main",
-            "X-IDE-Name": "WorkBuddy",
-            "X-IDE-Type": "WorkBuddy",
-            "X-IDE-Version": client_ver,
-            "X-Private-Data": "true",
-            "X-Product": "SaaS",
-            "X-Domain": endpoint_for(realm, product)[1],
-            "User-Agent": chat_ua,
-            "X-User-Id": str(uid or "anonymous"),
-            "Authorization": "Bearer " + str(token or ""),
+            "X-Requested-With": "XMLHttpRequest",
+        }
+        headers.update(cli_stainless_headers())
+        headers.update({
             "X-Conversation-ID": conv,
+            "X-Agent-Purpose": "conversation",
+            "X-IDE-Type": "WorkBuddy",
+            "X-IDE-Name": "WorkBuddy",
+            "X-IDE-Version": client_ver,
+            "X-Agent-Intent": "craft",
+            "X-Agent-Runtime": CLI_AGENT_RUNTIME,
+            "X-Client-Version": client_ver,
+            "X-Client-Platform": _client_platform(),
+            "X-Client-Product": "WorkBuddy" if is_cn else "workbuddy-ai",
+            "X-Private-Data": "true",
+            "x-codebuddy-request": "1",
+        })
+        if static_auth:
+            headers["X-API-Key"] = str(token)
+            headers["Authorization"] = "Bearer " + str(token or "")
+        headers.update({
+            "X-Request-ID": msg_id,
+            "X-Conversation-Message-ID": msg_id,
             "X-Conversation-Request-ID": conv_req_id,
             "X-Root-Request-ID": conv_req_id,
-            "X-Conversation-Message-ID": msg_id,
-            "X-Request-ID": msg_id,
-        }
-        headers.update(desktop_client_headers(realm))
-        compat = desktop_chat_compat_enabled(accounts_dir)
-        headers.update(trace_headers(with_parent=compat))
-        if compat:
-            # Shared SDK values remain configurable for the desktop profile.
-            # Not a claim that Python's TLS stack matches the official client.
-            sdk_headers = cli_stainless_headers()
-            # Desktop request timeout is not verified; do not copy CLI's budget.
-            sdk_headers.pop("x-stainless-timeout", None)
-            headers.update(sdk_headers)
-            headers["X-Agent-Runtime"] = "local-agent"
-            headers["baggage"] = (
-                "buddyId=,buddyName=,codebuddy.session_id=%s,"
-                "codebuddy.conversation_request_id=%s" % (conv, conv_req_id)
-            )
+            "X-Agent-Type": "main",
+            "baggage": (
+                "codebuddy.session_id=%s,codebuddy.conversation_request_id=%s"
+                % (conv, conv_req_id)),
+        })
+        headers.update(trace_headers(with_parent=True))
+        if not static_auth:
+            headers["Authorization"] = "Bearer " + str(token or "")
+        headers["X-User-Id"] = user_id
+        if enterprise_id:
+            headers["X-Enterprise-Id"] = str(enterprise_id)
+            if department:
+                headers["X-Department-Info"] = str(department)
+            headers["X-Tenant-Id"] = str(tenant_id or enterprise_id)
+        if not static_auth:
+            headers["X-Domain"] = endpoint_for(realm, product)[1]
+        headers["X-Product"] = "SaaS"
+        headers["User-Agent"] = desktop_ua(realm)
     elif product == PRODUCT_VSCODE:
-        # 官方 VSCode 扩展 4.12.39997873 的 chat 请求头（解包源码实锤）：
-        #   - 全局拦截器：UA / X-IDE-* / X-Product-Version（UserAgent +
-        #     CustomHeadersHttpProxyInterceptor）、X-Env-ID（HttpEnvRoute）、
-        #     X-Request-Trace-Id（CustomHeadersHttpProxyInterceptor，每请求一个
-        #     带连字符的 generateUUUID()）；
-        #   - model-provider（buildModelRequestHeaders）：X-Agent-Intent、
-        #     X-Conversation-* 家族、X-Model-ID；agentType 在主对话是 main；
-        #   - CraftInvokableAgent 拦截器：X-Private-Data（仅非国内站）；
-        #   - trace span：X-Trace-ID / b3 / X-B3-*（见 vscode_trace_headers）。
-        # id 关系按官方：X-Request-ID 与 X-Conversation-Request-ID 是同一个本轮
-        # requestId（BaseAgent 的 requestId = uuidv4 去连字符，32hex）；
-        # X-Conversation-ID 是 32hex；X-Conversation-Message-ID 是独立的随机值。
-        # 主对话（primary agent）不发 X-Root-Request-ID / X-Parent-Conversation-ID
-        # ——官方只在 subagent 上带 rootRequestId。
+        # 官方 VSCode 扩展 4.12.39997873 的 chat 请求头（解包源码实锤）。
         headers = {
             "X-Agent-Intent": "craft",
             "X-Agent-Type": "main",
@@ -602,12 +606,10 @@ def build_identity_headers(product, realm, uid, token,
             "X-IDE-Version": vscode_ide_version(),
             "X-Product-Version": vscode_product_version(),
             "X-Env-ID": VSCODE_ENV_ID,
-            # 官方主 chat 代码路径没有 X-Product（只有 codewiki 路径有）。本 PR
-            # 保留现状，避免误删；「主 chat 是否发 X-Product」待 5.8.x 抓包确认。
             "X-Product": "SaaS",
             "X-Domain": endpoint_for(realm, product)[1],
             "User-Agent": vscode_ua(),
-            "X-User-Id": str(uid or "anonymous"),
+            "X-User-Id": user_id,
             "Authorization": "Bearer " + str(token or ""),
             "X-Request-Trace-Id": new_request_trace_id(),
             "X-Conversation-ID": conv,
@@ -618,69 +620,68 @@ def build_identity_headers(product, realm, uid, token,
         if model:
             now_ms = str(int(time.time() * 1000))
             headers["X-Model-ID"] = str(model)
-            # 官方 BaseAgent 在 _preRequest / _executeSingleStep 里把这两个毫秒
-            # 时间戳塞进 customHeaders（axios 会把数字转成字符串）；只出现在
-            # model 请求上，非 model 端点不发。
             headers["monitor_promptPrepareStartTime"] = now_ms
             headers["monitor_httpSendTime"] = now_ms
-        # 官方按 endpoint 判断：只有国内站（copilot.tencent.com）不发
-        # X-Private-Data；国际站默认 true（enableModelOptimization 打开时才 false，
-        # 网关没有这个开关，取默认 true）。
         if not is_cn:
             headers["X-Private-Data"] = "true"
         headers.update(vscode_trace_headers())
-        # X-Device-Token：官方由本机 QIMEI/TuringShield native SDK 生成真实设备
-        # token（仅非企业号），且 token 或 error 必发其一；hub 没有本机 SDK，
-        # 生成不了也不伪造，由 Account.headers 按官方失败态发
-        # X-Device-Token-Error: sdk_not_initialized。运维配置的真实 token 仍优先。
-        #
-        # gzip：官方主 chat 默认压缩（RequestBodyGzip=true → executeByMode 置
-        # enableRequestBodyGzip → createCustomFetch 压缩），由 wb_proxy 统一做。
     else:  # PRODUCT_CLI
         ide_version = cli_version()
         headers = {
-            "X-Agent-Intent": "craft",
+            "X-Requested-With": "XMLHttpRequest",
+        }
+        headers.update(cli_stainless_headers())
+        headers.update({
+            "X-Conversation-ID": conv,
             "X-Agent-Purpose": "conversation",
-            "X-Agent-Runtime": CLI_AGENT_RUNTIME,
-            "X-Agent-Type": "main",
             "X-IDE-Type": "CLI",
             "X-IDE-Name": "CLI",
             "X-IDE-Version": ide_version,
-            "X-Product": "SaaS",
-            "X-Domain": endpoint_for(realm, product)[1],
-            "User-Agent": "CLI/%s CodeBuddy/%s" % (ide_version, ide_version),
-            "X-User-Id": str(uid or "anonymous"),
-            "Authorization": "Bearer " + str(token or ""),
-            "X-Conversation-ID": conv,
+            "X-Agent-Intent": "craft",
+            "X-Agent-Runtime": CLI_AGENT_RUNTIME,
+            "X-Private-Data": "true" if enterprise_id else "false",
+            "x-codebuddy-request": "1",
+        })
+        if static_auth:
+            headers["X-API-Key"] = str(token)
+            headers["Authorization"] = "Bearer " + str(token or "")
+        headers.update({
+            "X-Request-ID": msg_id,
+            "X-Conversation-Message-ID": msg_id,
             "X-Conversation-Request-ID": conv_req_id,
             "X-Root-Request-ID": conv_req_id,
-            "X-Conversation-Message-ID": msg_id,
-            "X-Request-ID": msg_id,
-        }
-        # X-Private-Data：官方 getCustomHeaders 先按模型优化开关写 true/false
-        # （个人号默认 false、企业号 true），随后策略只在自定义模型/skip 时删头、
-        # sticky 会话强制 true。这里按账号是否企业号取对应的默认值。
-        headers["X-Private-Data"] = "true" if enterprise_id else "false"
-        headers.update(cli_stainless_headers())
+            "X-Agent-Type": "main",
+            "baggage": (
+                "codebuddy.session_id=%s,codebuddy.conversation_request_id=%s"
+                % (conv, conv_req_id)),
+        })
         headers.update(trace_headers(with_parent=True))
+        if not static_auth:
+            headers["Authorization"] = "Bearer " + str(token or "")
+        headers["X-User-Id"] = user_id
+        if enterprise_id:
+            headers["X-Enterprise-Id"] = str(enterprise_id)
+            if department:
+                headers["X-Department-Info"] = str(department)
+            headers["X-Tenant-Id"] = str(tenant_id or enterprise_id)
+        if not static_auth:
+            headers["X-Domain"] = endpoint_for(realm, product)[1]
+        headers["X-Product"] = "SaaS"
+        headers["User-Agent"] = "CLI/%s CodeBuddy/%s" % (ide_version, ide_version)
 
-    # 静态 API Key（ck_/pt_）：官方 CLI 两个头都发（Authorization 与 X-API-Key
-    # 任一均可鉴权）。只发 Authorization 时，/v3/config 的模型清单只下发 54 条
-    # 而不是 56 条——差的 4 个（glm-5.2-aicc / glm-5.3-flashx / kimi-k3-2 /
-    # minimax-m3-pay）会静默消失，所以两头都发。
-    if str(token or "").startswith(("ck_", "pt_")):
-        headers["X-API-Key"] = str(token)
-
-    if enterprise_id:
+    # 静态 API Key（ck_/pt_）：vscode 分支仍按原口径把 X-API-Key 放末尾；
+    # desktop / cli 已在官方顺序位置写入。
+    if static_auth:
+        if product == PRODUCT_VSCODE:
+            headers["X-API-Key"] = str(token)
+    if enterprise_id and product == PRODUCT_VSCODE:
         headers["X-Enterprise-Id"] = str(enterprise_id)
+        if department:
+            headers["X-Department-Info"] = str(department)
         headers["X-Tenant-Id"] = str(tenant_id or enterprise_id)
-    if department:
+    elif department and product == PRODUCT_VSCODE:
         headers["X-Department-Info"] = str(department)
 
-    # Issue #516: let the operator declare the data-usage intent instead of
-    # always inheriting the per-identity default. "auto" (or None) changes
-    # nothing; true/false is sent verbatim, including on VSCode CN where the
-    # auto branch omits the header.
     if private_data in ("true", "false"):
         headers["X-Private-Data"] = private_data
 
@@ -688,14 +689,17 @@ def build_identity_headers(product, realm, uid, token,
 
 
 def inject_conversation_fields(body, conv_req_id):
-    """Attach this turn's request id to the last user message without mutation."""
+    """Attach this turn's request id to the last user message without mutation.
+
+    官方 5.12.5 抓包只注入 conversationRequestId 与缺省时的 agent=cli，不发
+    startsNewUserRequest（旧版假定的字段已移除）。
+    """
     request_id = str(conv_req_id or "").strip()
     if not isinstance(body, dict) or not request_id:
         return body
     msgs = body.get("messages")
     if not isinstance(msgs, list) or not msgs:
         return body
-
     idx = None
     for index in range(len(msgs) - 1, -1, -1):
         message = msgs[index]
@@ -705,19 +709,226 @@ def inject_conversation_fields(body, conv_req_id):
             break
     if idx is None:
         return body
-
     current = msgs[idx]
     existing = current.get("conversationRequestId")
     if isinstance(existing, str) and existing.strip():
         return body
-
     out = dict(body)
     new_msgs = list(msgs)
     updated = dict(current)
     updated["conversationRequestId"] = request_id
-    updated["startsNewUserRequest"] = True
     if not str(updated.get("agent") or "").strip():
         updated["agent"] = "cli"
     new_msgs[idx] = updated
     out["messages"] = new_msgs
     return out
+
+
+#: 官方 wire 头顺序（5.12.5 桌面 sidecar 抓包）。Go raw transport 用同一套
+#: 顺序/大小写写 HTTP/1.1；Python 侧给 hybrid native 路径的 wire_headers 也按
+#: 这里生成，保证两条链路逐项一致。
+_WIRE_HEADER_ORDER = (
+    "Accept", "Content-Type", "X-Requested-With",
+    "x-stainless-arch", "x-stainless-lang", "x-stainless-os",
+    "x-stainless-package-version", "x-stainless-retry-count",
+    "x-stainless-runtime", "x-stainless-runtime-version",
+    "X-Conversation-ID", "X-Agent-Purpose",
+    "X-IDE-Type", "X-IDE-Name", "X-IDE-Version",
+    "X-Agent-Intent", "X-Agent-Runtime",
+    "X-Client-Version", "X-Client-Platform", "X-Client-Product",
+    "X-Private-Data", "x-codebuddy-request",
+)
+_WIRE_HEADER_ORDER_STATIC_TAIL = ("X-API-Key", "Authorization")
+_WIRE_HEADER_ORDER_BODY = (
+    "X-Request-ID", "X-Conversation-Message-ID",
+    "X-Conversation-Request-ID", "X-Root-Request-ID",
+    "X-Agent-Type", "baggage", "Content-Encoding",
+    "traceparent", "b3", "X-B3-TraceId", "X-B3-ParentSpanId",
+    "X-B3-SpanId", "X-B3-Sampled", "X-Trace-ID",
+)
+_WIRE_HEADER_ORDER_TAIL = (
+    "X-User-Id", "X-Enterprise-Id", "X-Department-Info",
+    "X-Tenant-Id", "X-Domain", "X-Product", "User-Agent",
+)
+
+
+def wire_header_reserved(name):
+    lower = str(name or "").lower()
+    if lower in ("host", "connection", "content-length", "accept-encoding",
+                 "transfer-encoding", "proxy-connection",
+                 "proxy-authorization", "keep-alive", "upgrade", "te",
+                 "trailer", "idempotency-key", "x-idempotency-key"):
+        return True
+    return lower.startswith("x-wb-internal-")
+
+
+def build_wire_headers(headers):
+    """按官方顺序/大小写返回 [(name, value)]，与 Go buildWireHeaders 一致。"""
+    pairs = headers.items() if hasattr(headers, "items") else headers
+    lookup = {}
+    original = {}
+    for name, value in pairs:
+        text = str(name).strip()
+        lower = text.lower()
+        original[lower] = text
+        lookup[lower] = "" if value is None else str(value)
+    static_auth = bool(lookup.get("x-api-key"))
+    order = list(_WIRE_HEADER_ORDER)
+    if static_auth:
+        order.extend(_WIRE_HEADER_ORDER_STATIC_TAIL)
+    order.extend(_WIRE_HEADER_ORDER_BODY)
+    if not static_auth:
+        order.append("Authorization")
+    order.extend(_WIRE_HEADER_ORDER_TAIL)
+    out = []
+    used = set()
+    for name in order:
+        lower = name.lower()
+        if lower in used:
+            continue
+        used.add(lower)
+        if lower not in lookup:
+            continue
+        value = lookup[lower]
+        if wire_header_reserved(name) or "\r" in value or "\n" in value:
+            continue
+        out.append((name, value))
+    for lower in sorted(k for k in lookup if k not in used):
+        value = lookup[lower]
+        if wire_header_reserved(lower) or "\r" in value or "\n" in value:
+            continue
+        used.add(lower)
+        out.append((original.get(lower, lower), value))
+    return out
+
+
+#: 官方 chat body 顶层字段顺序（5.12.5 抓包：model, messages, tools,
+#: temperature, max_tokens, stream, stream_options, reasoning_effort,
+#: verbosity, extra_vars, cache_retention, reasoning_summary）。
+CHAT_BODY_FIELD_ORDER = (
+    "model", "messages", "tools", "tool_choice", "temperature", "top_p",
+    "top_k", "max_tokens", "max_completion_tokens", "stream", "stream_options",
+    "reasoning_effort", "reasoningEffort", "thinking", "verbosity",
+    "presence_penalty", "frequency_penalty", "repetition_penalty", "min_p",
+    "stop", "seed", "n", "logprobs", "top_logprobs", "logit_bias",
+    "response_format", "parallel_tool_calls", "user", "extra_vars",
+    "cache_retention", "reasoning_summary",
+)
+
+
+def js_string_length(value):
+    """JS String.length（UTF-16 code units），growthEvent.inputLength 的口径。"""
+    return len(str(value or "").encode("utf-16-le")) // 2
+
+
+def _content_text_length(content):
+    if isinstance(content, str):
+        return js_string_length(content)
+    if isinstance(content, list):
+        total = 0
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            typ = str(part.get("type") or "").strip().lower()
+            text = part.get("text")
+            if (typ in ("", "text", "input_text")) and isinstance(text, str):
+                total += js_string_length(text)
+        return total
+    return 0
+
+
+def official_input_length(body):
+    """最后一条 user 消息的文本总长（UTF-16 code units，对齐官方 growthEvent）。"""
+    msgs = body.get("messages") if isinstance(body, dict) else None
+    if not isinstance(msgs, list):
+        return 0
+    for message in reversed(msgs):
+        if (isinstance(message, dict)
+                and str(message.get("role") or "").strip().lower() == "user"):
+            return _content_text_length(message.get("content"))
+    return 0
+
+
+def should_inject_reasoning_summary(body):
+    if body.get("reasoning_summary") is not None:
+        return False
+    if isinstance(body.get("reasoning_effort"), str) and body["reasoning_effort"]:
+        return True
+    if isinstance(body.get("reasoningEffort"), str) and body["reasoningEffort"]:
+        return True
+    thinking = body.get("thinking")
+    if isinstance(thinking, dict) and str(thinking.get("type") or "").lower() == "enabled":
+        return True
+    if isinstance(thinking, bool) and thinking:
+        return True
+    reasoning = body.get("reasoning")
+    if isinstance(reasoning, dict) and isinstance(reasoning.get("effort"), str) and reasoning["effort"]:
+        return True
+    return bool(body.get("enable_thinking") is True)
+
+
+def build_official_extra_vars(body, conv, model, harness_version=""):
+    """5.12.5 官方 sidecar / CLI 的 extra_vars 结构（值均为 JSON 字符串）。"""
+    conv = str(conv or "").strip()
+    if not conv:
+        return None
+    version = str(harness_version or "").strip() or DESKTOP_CLI_INTL
+    growth = [{
+        "eventCode": "chat_request_send",
+        "id": conv,
+        "extra": {
+            "inputLength": official_input_length(body),
+            "requestModelId": str(model or ""),
+            "requestModelName": display_model_name(model),
+            "mode": "unknown",
+            "command": "",
+        },
+    }]
+    harness = {
+        "schemaVersion": 1,
+        "harnessVersion": version,
+        "stepIndex": 0,
+        "contextWindowId": new_conversation_id(),
+        "agent": {"depth": 0},
+    }
+    dump = lambda obj: json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return {
+        "growthEvent": dump(growth),
+        "harnessMetadata": dump(harness),
+        "initiator": "user",
+        "interactionType": "prompt",
+    }
+
+
+def prepare_chat_body(body, conv, turn, model, user_agent=""):
+    """按官方 5.12.5 SDK 路径改写 chat body（不修改入参、保持顶层字段顺序）。
+
+    - 剔除 metadata / conversation_id / previous_response_id / store /
+      prompt_cache_retention；
+    - 缺省补 cache_retention=long；有 reasoning_effort/thinking 时补
+      reasoning_summary=auto；
+    - 最后一条 user 消息补 conversationRequestId=turn、缺省 agent=cli；
+    - 缺省补 extra_vars（growthEvent / harnessMetadata / initiator /
+      interactionType），harnessVersion 取 UA 里的 CLI 版本。
+    """
+    if not isinstance(body, dict):
+        return body
+    out = {k: v for k, v in body.items()
+           if k not in CLI_BODY_DROP_FIELDS}
+    if out.get("cache_retention") is None:
+        out["cache_retention"] = CLI_CACHE_RETENTION
+    if should_inject_reasoning_summary(out):
+        out["reasoning_summary"] = "auto"
+    out = inject_conversation_fields(out, turn)
+    if out.get("extra_vars") is None:
+        extra = build_official_extra_vars(
+            out, conv, model, cli_version_from_ua(user_agent))
+        if extra is not None:
+            out["extra_vars"] = extra
+    ordered = {}
+    for key in CHAT_BODY_FIELD_ORDER:
+        if key in out:
+            ordered[key] = out[key]
+    for key in sorted(k for k in out if k not in ordered):
+        ordered[key] = out[key]
+    return ordered

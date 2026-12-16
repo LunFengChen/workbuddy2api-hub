@@ -22,7 +22,7 @@ account has been restricted due to unusual activity","zh":"账号存在异常行
   5. 一切 >=500 的未知状态码（实测 550）也按瞬时故障轮转；
   6. 池里只有这一个账号时，仍把限制原因交给客户端。
   7. 换号重试时 CLI 身份的 X-Conversation-Request-ID 整轮复用、message id 每
-     请求新生成，桌面端身份保持原样（官方 CLI 2.168.2 对齐的回归钉）。
+     请求新生成，桌面端也切到 5.12.5 sidecar 形态（官方 5.12.5 / CLI 2.181.0 对齐的回归钉）。
 
 Run with the current interpreter (python tests/run_all.py restricted).
 """
@@ -403,7 +403,7 @@ class ChannelGuardAttributionTests(unittest.TestCase):
 
 
 class IdentityOnRetryTests(unittest.TestCase):
-    """换号重试时的出站身份语义（官方 CLI 2.168.2 对齐）。"""
+    """换号重试时的出站身份语义（官方 5.12.5 / CLI 2.181.0 对齐）。"""
 
     def setUp(self):
         # 默认已改为「11140 不换号」；这组用例只验证换号后的身份形态，
@@ -435,29 +435,44 @@ class IdentityOnRetryTests(unittest.TestCase):
         self.assertNotEqual(first["x-request-id"], second["x-request-id"])
         self.assertNotEqual(first["x-conversation-id"],
                             second["x-conversation-id"])
-        # 官方 CLI 2.168.2 的身份头（含 OpenAI Node SDK 6.25.0 的指纹头）。
+        # 官方 CLI 2.181.0 的身份头（含 OpenAI Node SDK 7.39.0 的指纹头）。
         self.assertEqual(first["user-agent"],
-                         "CLI/2.168.2 CodeBuddy/2.168.2")
-        self.assertEqual(first["x-ide-version"], "2.168.2")
+                         "CLI/2.181.0 CodeBuddy/2.181.0")
+        self.assertEqual(first["x-ide-version"], "2.181.0")
         self.assertEqual(first["x-agent-runtime"], "other")
         self.assertEqual(first["x-private-data"], "false")
         self.assertEqual(first["x-stainless-lang"], "js")
-        self.assertEqual(first["x-stainless-package-version"], "6.25.0")
+        self.assertEqual(first["x-stainless-package-version"], "7.39.0")
+        self.assertEqual(first["x-stainless-os"], "MacOS")
+        self.assertEqual(first["x-stainless-arch"], "arm64")
         self.assertEqual(first["x-stainless-runtime-version"], "v22.21.1")
+        self.assertNotIn("x-stainless-timeout", first)
         self.assertTrue(first["x-b3-parentspanid"])
-        # 官方 CLI 的 chat 没有浏览器头，Accept 就是 application/json。
+        # 官方 CLI 2.181.0 的 chat 没有浏览器头，Accept 就是 application/json；
+        # 但带 X-Requested-With 与小写 x-codebuddy-request。
         self.assertEqual(first["accept"], "application/json")
-        for gone in ("origin", "referer", "x-codebuddy-request",
-                     "accept-language", "x-device-token", "x-requested-with"):
+        self.assertEqual(first["x-requested-with"], "XMLHttpRequest")
+        self.assertEqual(first["x-codebuddy-request"], "1")
+        self.assertEqual(
+            first["baggage"],
+            "codebuddy.session_id=%s,codebuddy.conversation_request_id=%s" % (
+                first["x-conversation-id"], first["x-conversation-request-id"]))
+        for gone in ("origin", "referer", "accept-language", "x-device-token"):
             self.assertNotIn(gone, first)
-        # 请求体：gzip + cache_retention=long，不带 metadata。
-        # （紧凑 JSON 由 transport PR #429 统一钉，本 PR 不重复实现。）
+        # 请求体：gzip（Node 头）+ cache_retention=long + extra_vars，不带 metadata。
         self.assertEqual(first["content-encoding"], "gzip")
-        self.assertEqual(upstream.calls[0].data[:2], b"\x1f\x8b")
+        self.assertEqual(upstream.calls[0].data[:10].hex(), "1f8b0800000000000003")
         body = json.loads(gzip.decompress(upstream.calls[0].data).decode("utf-8"))
         self.assertEqual(body.get("cache_retention"), "long")
+        self.assertIn("extra_vars", body)
+        self.assertIn("growthEvent", body["extra_vars"])
         self.assertNotIn("metadata", body)
         self.assertNotIn("conversation_id", body)
+        last_user = [m for m in body["messages"] if m.get("role") == "user"][-1]
+        self.assertEqual(last_user.get("conversationRequestId"),
+                         first["x-conversation-request-id"])
+        self.assertEqual(last_user.get("agent"), "cli")
+        self.assertNotIn("startsNewUserRequest", last_user)
 
     def test_desktop_identity_is_unchanged_by_the_cli_alignment(self):
         upstream, resp, raised = run_switch(
@@ -467,22 +482,32 @@ class IdentityOnRetryTests(unittest.TestCase):
         self.assertEqual(resp[1].uid, "d2")
         first = request_headers(upstream.calls[0])
         second = request_headers(upstream.calls[1])
-        # 桌面端仍是每请求现生成会话 request id（本 PR 不改它的行为）。
+        # 桌面端仍是每请求现生成会话 request id。
         self.assertNotEqual(first["x-conversation-request-id"],
                             second["x-conversation-request-id"])
-        self.assertNotIn("x-b3-parentspanid", first)
+        self.assertTrue(first["x-b3-parentspanid"])
         self.assertEqual(first["user-agent"],
-                         "WorkBuddy/5.11.7 workbuddy-ai/5.11.7 CLI/2.176.0")
-        self.assertEqual(first["x-client-version"], "5.11.7")
+                         "WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0")
+        self.assertEqual(first["x-client-version"], "5.12.5")
         self.assertEqual(first["x-client-product"], "workbuddy-ai")
-        # 桌面端的请求体与浏览器头都保持原样（不 gzip）。
-        self.assertNotIn("content-encoding", first)
-        self.assertNotEqual(upstream.calls[0].data[:2], b"\x1f\x8b")
-        self.assertEqual(first["accept"], "application/json, text/plain, */*")
-        self.assertIn("origin", first)
-        self.assertIn("referer", first)
-        self.assertIn("x-codebuddy-request", first)
-        self.assertIn("accept-language", first)
+        self.assertEqual(first["x-client-platform"], "macos")
+        self.assertEqual(first["x-stainless-package-version"], "7.39.0")
+        # 桌面端 5.12.5 同样是 SDK 形态的 gzip 请求体。
+        self.assertEqual(first["content-encoding"], "gzip")
+        self.assertEqual(upstream.calls[0].data[:10].hex(), "1f8b0800000000000003")
+        body = json.loads(gzip.decompress(upstream.calls[0].data).decode("utf-8"))
+        self.assertEqual(body.get("cache_retention"), "long")
+        self.assertIn("extra_vars", body)
+        last_user = [m for m in body["messages"] if m.get("role") == "user"][-1]
+        self.assertEqual(last_user.get("conversationRequestId"),
+                         first["x-conversation-request-id"])
+        self.assertEqual(last_user.get("agent"), "cli")
+        self.assertNotIn("startsNewUserRequest", last_user)
+        self.assertEqual(first["accept"], "application/json")
+        self.assertEqual(first["x-requested-with"], "XMLHttpRequest")
+        self.assertEqual(first["x-codebuddy-request"], "1")
+        for gone in ("origin", "referer", "accept-language"):
+            self.assertNotIn(gone, first)
 class RestrictionPersistenceTests(unittest.TestCase):
     """封禁是账号状态：落盘、重启/清冷却/测试都不能把它放回池子。"""
 

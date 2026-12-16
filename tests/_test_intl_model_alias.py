@@ -179,7 +179,10 @@ class OutboundBoundaryTests(unittest.TestCase):
         sent = {}
 
         def urlopen(req, timeout=30, proxy=""):
-            sent["model"] = json.loads(req.data.decode("utf-8"))["model"]
+            raw = req.data
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            sent["model"] = json.loads(raw.decode("utf-8"))["model"]
             sent["x-model-id"] = dict(
                 (k.lower(), v) for k, v in req.header_items()).get("x-model-id")
             return _Response()
@@ -205,7 +208,10 @@ class OutboundBoundaryTests(unittest.TestCase):
         sent = {}
 
         def urlopen(req, timeout=30, proxy=""):
-            sent["model"] = json.loads(req.data.decode("utf-8"))["model"]
+            raw = req.data
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            sent["model"] = json.loads(raw.decode("utf-8"))["model"]
             return _Response()
 
         with mock.patch.object(A, "urlopen", side_effect=urlopen):

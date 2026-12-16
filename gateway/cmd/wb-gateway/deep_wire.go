@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"strings"
 )
@@ -11,17 +10,26 @@ import (
 // The account snapshot is immutable, including when a retry changes accounts.
 func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model string) error {
 	u := &plan.Upstream
-	msg, turn := newChatID("", 16), newChatID("", 16)
+	sdkProfile := profile == "" || profile == "desktop_compat" || profile == "cli"
+	var msg, turn string
 	if profile == "vscode" {
-		msg = turn
+		msg = newChatID("", 16)
+		turn = msg
+	} else {
+		msg, turn = newUUID7Hex(), newUUID7Hex()
 	}
-	var oldTurn string
+	var oldTurn, conv, oldBaggage string
 	for k, v := range base {
-		if strings.EqualFold(k, "X-Conversation-Request-ID") {
+		switch strings.ToLower(k) {
+		case "x-conversation-request-id":
 			oldTurn = v
+		case "x-conversation-id":
+			conv = v
+		case "baggage":
+			oldBaggage = v
 		}
 	}
-	h := make(map[string]string, len(base)+2)
+	h := make(map[string]string, len(base)+8)
 	for k, v := range base {
 		switch strings.ToLower(k) {
 		case "x-request-id", "x-conversation-message-id":
@@ -31,7 +39,7 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 		case "x-model-id":
 			v = model
 		case "baggage":
-			if oldTurn != "" {
+			if !sdkProfile && oldTurn != "" {
 				v = strings.ReplaceAll(v, oldTurn, turn)
 			}
 		case "content-encoding", "content-length", "content-type", "accept":
@@ -40,54 +48,89 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 		h[k] = v
 	}
 	h["Content-Type"] = "application/json"
-	h["Accept"] = "text/event-stream"
-	u.Headers = h
-	if profile == "cli" || profile == "desktop_compat" {
+	if profile == "vscode" {
+		h["Accept"] = "application/json, text/plain, */*"
+	} else {
+		// The official CLI's OpenAI SDK sends Accept: application/json even
+		// with stream:true; SSE is requested through the body.
+		h["Accept"] = "application/json"
+	}
+	if sdkProfile {
+		if conv != "" {
+			h["baggage"] = "codebuddy.session_id=" + conv + ",codebuddy.conversation_request_id=" + turn
+		} else if oldBaggage != "" {
+			h["baggage"] = oldBaggage
+			if oldTurn != "" {
+				h["baggage"] = strings.ReplaceAll(h["baggage"], oldTurn, turn)
+			}
+		}
+		setWireTraceHeaders(h, true)
+
 		var data map[string]any
 		dec := json.NewDecoder(bytes.NewReader(u.Body))
 		dec.UseNumber()
-		if err := dec.Decode(&data); err != nil {
-			return err
-		}
-		if profile == "cli" {
-			for _, key := range []string{"metadata", "conversation_id", "previous_response_id"} {
-				delete(data, key)
+		if err := dec.Decode(&data); err != nil || data == nil {
+			if err != nil {
+				return err
 			}
+			return errProtocolInput
+		}
+		for _, key := range []string{"metadata", "conversation_id", "previous_response_id", "store", "prompt_cache_retention"} {
+			delete(data, key)
+		}
+		if data["cache_retention"] == nil {
 			data["cache_retention"] = "long"
-		} else {
-			msgs := chatList(data["messages"])
-			for i := len(msgs) - 1; i >= 0; i-- {
-				m := chatMap(msgs[i])
-				if m["role"] != "user" {
-					continue
+		}
+		if shouldInjectReasoningSummary(data) {
+			data["reasoning_summary"] = "auto"
+		}
+		msgs := chatList(data["messages"])
+		for i := len(msgs) - 1; i >= 0; i-- {
+			m := chatMap(msgs[i])
+			if m == nil || strings.ToLower(chatString(m["role"])) != "user" {
+				continue
+			}
+			if chatString(m["conversationRequestId"]) == "" {
+				m["conversationRequestId"] = turn
+				if chatString(m["agent"]) == "" {
+					m["agent"] = "cli"
 				}
-				if chatString(m["conversationRequestId"]) == "" {
-					m["conversationRequestId"] = turn
-					m["startsNewUserRequest"] = true
-					if chatString(m["agent"]) == "" {
-						m["agent"] = "cli"
-					}
-				}
-				break
+			}
+			break
+		}
+		if data["extra_vars"] == nil {
+			if ev := buildOfficialExtraVars(data, conv, model, cliVersionFromUA(h["User-Agent"])); ev != nil {
+				data["extra_vars"] = ev
 			}
 		}
-		raw, err := json.Marshal(data)
+		raw, err := marshalChatBodyOrdered(data)
 		if err != nil {
 			return err
 		}
 		u.Body = raw
 	}
-	if profile == "cli" || profile == "vscode" {
-		var buf bytes.Buffer
-		zw := gzip.NewWriter(&buf)
-		if _, err := zw.Write(u.Body); err != nil {
+	if sdkProfile || profile == "vscode" {
+		compressed, err := gzipOfficialBody(u.Body)
+		if err != nil {
 			return err
 		}
-		if err := zw.Close(); err != nil {
-			return err
-		}
-		u.Body = buf.Bytes()
+		u.Body = compressed
 		u.Encoding = "gzip"
+		if sdkProfile {
+			h["Content-Encoding"] = "gzip"
+		}
+	}
+	u.Headers = h
+	if sdkProfile {
+		staticAuth := false
+		for k, v := range h {
+			if strings.EqualFold(k, "X-API-Key") && v != "" {
+				staticAuth = true
+			}
+		}
+		u.Wire = buildWireHeaders(h, staticAuth)
+	} else {
+		u.Wire = nil
 	}
 	return nil
 }

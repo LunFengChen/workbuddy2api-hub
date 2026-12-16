@@ -4,6 +4,7 @@ Two channels are covered: the desktop-identity chat completion (always sent)
 and the web conversation added for issue #75/#59, whose request shape is
 pinned here so it cannot drift from what the web app actually sends.
 """
+import gzip
 import io
 import json
 import tempfile
@@ -185,7 +186,10 @@ class WebChannelTests(unittest.TestCase):
         self.assertEqual(headers.get("origin"), "https://www.workbuddy.ai")
         self.assertFalse([k for k in headers if k.startswith("x-ide")],
                          "the web channel must not carry desktop identity headers")
-        body = json.loads(req.data.decode("utf-8"))
+        raw = req.data
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        body = json.loads(raw.decode("utf-8"))
         self.assertTrue(body.get("prompt"))
         self.assertEqual(body.get("model"), wb_accounts.DAILY_CHAT_MODEL)
         self.assertEqual(body.get("conversationOrigin"), "workbuddy-app")

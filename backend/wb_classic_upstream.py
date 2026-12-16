@@ -458,24 +458,15 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                                          if isinstance(tool, dict) and isinstance(tool.get("function"), dict)
                                          else tool for tool in attempt_body["tools"]]
                 app.inline_kimi_tool_schemas(attempt_body)
-            # 官方 CLI 的 chat 请求体（见 wb_identity）：gzip（RequestBodyGzip=true，
-            # 带 Content-Encoding: gzip）+ 注入 cache_retention=long；Responses API
-            # 的字段 / 客户端 metadata 不带。VSCode 官方主 chat 也默认 gzip
-            # （RequestBodyGzip=true → executeByMode → createCustomFetch 压缩）。
-            cli_identity = account.is_cli_identity()
-            vscode_identity = account.product == wb_identity.PRODUCT_VSCODE
-            if cli_identity:
-                attempt_body = {k: v for k, v in attempt_body.items()
-                                if k not in wb_identity.CLI_BODY_DROP_FIELDS}
-                attempt_body["cache_retention"] = wb_identity.CLI_CACHE_RETENTION
-            # 会话头族（X-Conversation-ID / -Request-ID）的语义见 wb_identity：桌面端
-            # 官方客户端同一会话复用同一个 id：桌面端 / CLI 按 (账号, 会话键) 稳定
-            # 派生（#448），客户端没给会话键时保持每请求新生成；VSCode 按官方
-            # BaseAgent 的 32hex 形态每请求新生成，并带 X-Model-ID。
-            # 缺了这套头上游的渠道校验会回 400 / code 11-128（conversation id
-            # missing）。跨账号重试时按账号各自派生，不会把两个号串到同一个会话上。
-            # 重试换号时 session_key / turn_request_id / vscode_conversation_id 都不变。
-            if account.product == wb_identity.PRODUCT_VSCODE:
+            # 5.12.5 桌面 sidecar / CLI 2.181.0：紧凑 JSON + gzip（固定 Node
+            # 头）+ cache_retention/reasoning_summary/extra_vars + 最后一条 user
+            # 消息 conversationRequestId/agent；VSCode 官方主 chat 也 gzip。
+            product = wb_identity.normalize_product(account.product)
+            vscode_identity = product == wb_identity.PRODUCT_VSCODE
+            # 会话头族（X-Conversation-ID / -Request-ID）的语义见 wb_identity：
+            # 桌面端 / CLI 按 (账号, 会话键) 稳定派生，没有会话键时每请求新生成；
+            # VSCode 按官方 BaseAgent 的 32hex 形态每请求新生成，并带 X-Model-ID。
+            if product == wb_identity.PRODUCT_VSCODE:
                 conv_id = vscode_conversation_id
             elif session_key:
                 conv_id = wb_identity.conversation_id_for(account.uid, session_key)
@@ -485,15 +476,14 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 purpose="chat", session_key=session_key,
                 turn_request_id=turn_request_id, model=model,
                 conversation_id=conv_id)
-            if (account.product == wb_identity.PRODUCT_DESKTOP
-                    and wb_identity.desktop_chat_compat_enabled(getattr(account, "accounts_dir", None))):
-                attempt_body = wb_identity.inject_conversation_fields(
-                    attempt_body, req_headers.get("X-Conversation-Request-ID"))
+            if not vscode_identity:
+                attempt_body = wb_identity.prepare_chat_body(
+                    attempt_body, req_headers.get("X-Conversation-ID"),
+                    req_headers.get("X-Conversation-Request-ID"), model,
+                    req_headers.get("User-Agent", ""))
             attempt_data = app.encode_upstream_body(attempt_body)
-            if cli_identity or vscode_identity:
-                attempt_data = wb_identity.gzip_body(attempt_data)
-            if cli_identity or vscode_identity:
-                req_headers["Content-Encoding"] = wb_identity.REQUEST_CONTENT_ENCODING
+            attempt_data = wb_identity.gzip_body(attempt_data)
+            req_headers["Content-Encoding"] = wb_identity.REQUEST_CONTENT_ENCODING
             req = urllib.request.Request(chat_url, data=attempt_data, method="POST",
                                          headers=req_headers)
             req.wb_exact_headers = list(req_headers.items())
@@ -562,7 +552,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                     if app.dump_11_128_mode():
                         exc.wb_outbound_body = attempt_data
                         exc.wb_outbound_encoding = (
-                            "gzip" if (cli_identity or vscode_identity) else "identity")
+                            "gzip")
                         exc.wb_outbound_headers = dict(req_headers)
                         exc.wb_outbound_url = chat_url
                         exc.wb_outbound_product = getattr(account, "product", "")

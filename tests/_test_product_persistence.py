@@ -225,17 +225,17 @@ check("uuid7 is time-ordered and version 7",
       (a7, b7))
 
 print()
-print("[6] the desktop identity matches the 5.11.7 capture")
+print("[6] the desktop identity matches the 5.12.5 capture")
 d = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
-check("X-IDE-Version is 5.11.7", d.get("X-IDE-Version") == "5.11.7",
+check("X-IDE-Version is 5.12.5", d.get("X-IDE-Version") == "5.12.5",
       d.get("X-IDE-Version"))
 check("the UA is the captured one",
-      d.get("User-Agent") == "WorkBuddy/5.11.7 workbuddy-ai/5.11.7 CLI/2.176.0",
+      d.get("User-Agent") == "WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0",
       d.get("User-Agent"))
 check("X-Client-* headers present for intl desktop",
-      d.get("X-Client-Version") == "5.11.7"
+      d.get("X-Client-Version") == "5.12.5"
       and d.get("X-Client-Product") == "workbuddy-ai"
-      and d.get("X-Client-Platform") in ("windows", "darwin", "linux"),
+      and d.get("X-Client-Platform") == "macos",
       (d.get("X-Client-Version"), d.get("X-Client-Product"), d.get("X-Client-Platform")))
 check("X-Product is SaaS", d.get("X-Product") == "SaaS", d.get("X-Product"))
 check("X-Agent-Type / X-Agent-Purpose / X-Agent-Intent",
@@ -249,16 +249,23 @@ check("the trace family is present",
 check("traceparent follows the W3C shape",
       str(d.get("traceparent", "")).startswith("00-")
       and str(d.get("traceparent", "")).endswith("-01"), d.get("traceparent"))
-check("the desktop trace keeps its old shape (no parent span, b3 in three parts)",
-      "X-B3-ParentSpanId" not in d and len(str(d.get("b3", "")).split("-")) == 3,
+check("the desktop trace is a child span (parent present, b3 in four parts)",
+      bool(d.get("X-B3-ParentSpanId"))
+      and len(str(d.get("b3", "")).split("-")) == 4,
       (d.get("X-B3-ParentSpanId"), d.get("b3")))
+check("desktop sends the SDK 7.39.0 x-stainless family without timeout",
+      d.get("x-stainless-package-version") == "7.39.0"
+      and d.get("x-stainless-os") == "MacOS"
+      and d.get("x-stainless-arch") == "arm64"
+      and "x-stainless-timeout" not in d,
+      {k: v for k, v in d.items() if k.startswith("x-stainless")})
 check("the CN desktop keeps its own version and UA",
       wb_identity.build_identity_headers("workbuddy", "cn", "u1", "tok")["X-IDE-Version"]
       == "5.11.3")
 
 print()
-print("[6b] the CLI identity matches the official CodeBuddy CLI 2.168.2")
-# 取值来源：官方 npm 包 @tencent-ai/codebuddy-code 2.168.2 解包（product.json 的
+print("[6b] the CLI identity matches the official CodeBuddy CLI 2.181.0")
+# 取值来源：官方 WorkBuddy 5.12.5 内置 @genie/agent-cli 2.181.0 解包（product.json 的
 # 产品常量 + dist 里的 header 常量 / buildUserAgent / 请求头组装 / 请求体处理器）。
 _pin_env = {"WB_IDENTITY_OS": "Windows", "WB_IDENTITY_ARCH": "x64",
             "WB_IDENTITY_NODE_VERSION": "v22.21.1"}
@@ -266,11 +273,11 @@ _saved_env = {k: os.environ.get(k) for k in _pin_env}
 os.environ.update(_pin_env)
 cli = wb_identity.build_identity_headers("cli", "intl", "u1", "tok")
 check("the CLI UA is buildUserAgent's two segments (adapter drops the SDK UA)",
-      cli.get("User-Agent") == "CLI/2.168.2 CodeBuddy/2.168.2",
+      cli.get("User-Agent") == "CLI/2.181.0 CodeBuddy/2.181.0",
       cli.get("User-Agent"))
 check("the CLI X-IDE-* triple",
       (cli.get("X-IDE-Type"), cli.get("X-IDE-Name"), cli.get("X-IDE-Version"))
-      == ("CLI", "CLI", "2.168.2"),
+      == ("CLI", "CLI", "2.181.0"),
       (cli.get("X-IDE-Type"), cli.get("X-IDE-Name"), cli.get("X-IDE-Version")))
 check("the CLI X-Product is SaaS", cli.get("X-Product") == "SaaS",
       cli.get("X-Product"))
@@ -286,16 +293,15 @@ check("the CLI sends X-Private-Data=true on an enterprise account",
       wb_identity.build_identity_headers(
           "cli", "intl", "u1", "tok", enterprise_id="ent-1")["X-Private-Data"]
       == "true")
-# OpenAI Node SDK 6.25.0 的 x-stainless-* 指纹头（wire 上是小写）。
+# OpenAI Node SDK 7.39.0 的 x-stainless-* 指纹头（wire 上是小写，无 timeout）。
 stainless = {
     "x-stainless-lang": "js",
-    "x-stainless-package-version": "6.25.0",
+    "x-stainless-package-version": "7.39.0",
     "x-stainless-os": "Windows",
     "x-stainless-arch": "x64",
     "x-stainless-runtime": "node",
     "x-stainless-runtime-version": "v22.21.1",
     "x-stainless-retry-count": "0",
-    "x-stainless-timeout": "1200",
 }
 check("the CLI carries the OpenAI SDK's x-stainless-* family",
       all(cli.get(k) == v for k, v in stainless.items()),
@@ -336,7 +342,7 @@ check("the CLI sends none of the headers the official CLI does not send",
                   "X-Device-Token", "X-Parent-Conversation-ID")) & set(cli)))
 check("the CN CLI carries the same official version",
       wb_identity.build_identity_headers("cli", "cn", "u1", "tok")["X-IDE-Version"]
-      == "2.168.2")
+      == "2.181.0")
 check("the official chat body encoding is gzip",
       wb_identity.REQUEST_CONTENT_ENCODING == "gzip"
       and wb_identity.gzip_body(b'{"a":1}')[:2] == b"\x1f\x8b")
@@ -351,7 +357,7 @@ cli_acc = A.Account(credential("cli"))
 cli_chat = cli_acc.headers(purpose="chat", session_key="sess-9")
 check("the CLI chat headers carry the official agent / trace family",
       (cli_chat.get("X-Agent-Runtime"), cli_chat.get("X-Agent-Purpose"),
-       cli_chat.get("X-IDE-Version")) == ("other", "conversation", "2.168.2")
+       cli_chat.get("X-IDE-Version")) == ("other", "conversation", "2.181.0")
       and bool(cli_chat.get("X-B3-ParentSpanId")),
       (cli_chat.get("X-Agent-Runtime"), cli_chat.get("X-IDE-Version"),
        cli_chat.get("X-B3-ParentSpanId")))
@@ -362,10 +368,14 @@ check("the CLI chat headers drop the four browser-only headers",
       (cli_chat.get("Accept"), sorted(set(("Origin", "Referer",
                                           "X-CodeBuddy-Request",
                                           "Accept-Language")) & set(cli_chat))))
-check("the desktop chat headers keep their browser headers (unchanged)",
-      chat.get("Accept") == "application/json, text/plain, */*"
-      and all(k in chat for k in ("Origin", "Referer",
-                                  "X-CodeBuddy-Request", "Accept-Language")))
+check("the desktop chat headers use the official SDK profile (no browser headers)",
+      chat.get("Accept") == "application/json"
+      and chat.get("X-Requested-With") == "XMLHttpRequest"
+      and chat.get("x-codebuddy-request") == "1"
+      and not any(k in chat for k in ("Origin", "Referer",
+                                      "X-CodeBuddy-Request", "Accept-Language")),
+      {k: chat.get(k) for k in ("Accept", "X-Requested-With", "x-codebuddy-request",
+                                "Origin", "Referer", "Accept-Language")})
 check("the CLI chat headers carry no feedback-only ids",
       "X-Machine-ID" not in cli_chat and "X-Session-ID" not in cli_chat)
 check("the CLI chat headers follow the account's session key",

@@ -52,6 +52,19 @@ type upstreamPlan struct {
 	IdleMS     int               `json:"idle_timeout_ms"`
 	BodyMS     int               `json:"body_timeout_ms"`
 	AccountUID string            `json:"account_uid"`
+	// Wire is set by the Go native path to preserve exact header order/casing
+	// and trigger the raw HTTP/1.1 + uTLS transport. Python-originated plans
+	// leave it empty and keep using net/http.
+	Wire []wireHeader `json:"wire_headers,omitempty"`
+}
+
+func (g *gateway) rawWire() *rawWireTransport {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.wire == nil {
+		g.wire = newRawWireTransport()
+	}
+	return g.wire
 }
 
 func cleanHeaders(h http.Header) {
@@ -384,7 +397,12 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 	g.mu.Unlock()
 	timer := time.AfterFunc(budget(u.HeaderMS, defaultHeaderTimeoutSeconds*time.Second), func() { cancel(errHeader) })
 	started := time.Now()
-	res, err := g.upstream.RoundTrip(g.trace(req))
+	var res *http.Response
+	if len(u.Wire) > 0 {
+		res, err = g.rawWire().RoundTrip(ctx, req, u.Wire, u.Body)
+	} else {
+		res, err = g.upstream.RoundTrip(g.trace(req))
+	}
 	timer.Stop()
 	if err == nil && g.deep != nil && g.deep.pool != nil && u.AccountUID != "" {
 		switch res.StatusCode {

@@ -8,6 +8,7 @@ import threading
 import time
 from http.client import HTTPMessage
 
+import wb_identity
 import wb_ledger
 
 ROUTES = {"/v1/chat/completions": "chat", "/v1/responses": "responses",
@@ -148,7 +149,8 @@ class Lease:
             if account.uid in self.seen or not self.authorized(account):
                 raise _Decision(dict(decision="reject", status=403,
                                      body={"error": {"message": "authorization changed"}}))
-            upstream = dict(url=url, headers=headers, body_b64=base64.b64encode(data).decode(),
+            upstream = dict(url=url, headers=headers,
+                            body_b64=base64.b64encode(data).decode(),
                             body_encoding=headers.get("Content-Encoding", "identity"),
                             account_uid=account.uid, proxy=account.proxy or "",
                             header_timeout_ms=int(head * 1000),
@@ -156,6 +158,10 @@ class Lease:
                                 p.ACCOUNTS_DIR, model, effort or "") * 1000),
                             body_timeout_ms=int(p.wb_settings.body_timeout_seconds(
                                 p.ACCOUNTS_DIR, model, effort or "") * 1000))
+            if account.product != wb_identity.PRODUCT_VSCODE:
+                upstream["wire_headers"] = [
+                    dict(name=name, value=value) for name, value in
+                    wb_identity.build_wire_headers(headers)]
             attempt = secrets.token_hex(12)
             result = dict(decision="native", route_kind=self.route, request_id=self.rid,
                           lease_id=self.token, attempt_id=attempt, lease_ttl_ms=TTL*1000,
