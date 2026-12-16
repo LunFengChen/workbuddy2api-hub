@@ -88,6 +88,10 @@ func translateMessages(plan nativePlan, src io.Reader, emit func([]byte) error) 
 	if plan.Stream {
 		s := msgStream{model: model, emit: emit, thinking: -1, text: -1, tools: make(map[int]int)}
 		usage, err := readChatSSE(src, s.consume)
+		// Upstream reports prompt-cache hits under provider-specific aliases
+		// (DeepSeek uses prompt_cache_hit_tokens). Normalize before recording
+		// usage so ledgers see cached_tokens too.
+		normalizeChatUsage(usage)
 		result := nativeResult{ContentType: "text/event-stream; charset=utf-8", Usage: usage}
 		if err != nil {
 			return result, err

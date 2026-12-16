@@ -879,6 +879,11 @@ func deepRow(id string, l *dispatch.Lease, model, requested, kind, outcome strin
 		details := chatMap(usage[key])
 		for _, name := range []string{"cached_tokens", "reasoning_tokens"} {
 			if v, ok := details[name]; ok && v != nil {
+				// Upstreams often emit completion_tokens_details.cached_tokens=0
+				// as a placeholder; it must not erase the prompt cache hit.
+				if name == "cached_tokens" && (key != "prompt_tokens_details" || chatNumber(v) == 0) {
+					continue
+				}
 				row[name] = v
 			}
 		}

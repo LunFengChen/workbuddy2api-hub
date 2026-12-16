@@ -104,6 +104,22 @@ func TestMessagesGolden(t *testing.T) {
 	}
 }
 
+func TestMessagesStreamCacheAlias(t *testing.T) {
+	input := `data: {"id":"up-cache","choices":[{"index":0,"delta":{"content":"hi"}}]}` + "\r\n\r\n" +
+		`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":7,"total_tokens":27,"prompt_cache_hit_tokens":16,"prompt_cache_miss_tokens":4}}` + "\r\n\r\ndata: [DONE]\r\n\r\n"
+	for _, stream := range []bool{false, true} {
+		plan := nativePlan{RouteKind: "messages", Stream: stream, Model: "model", EchoModel: "model"}
+		r, err := translateMessages(plan, strings.NewReader(input), func([]byte) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Usage["cached_tokens"] != float64(16) || r.Usage["prompt_cache_hit_tokens"] != float64(16) ||
+			r.Usage["cache_read_input_tokens"] != float64(16) || chatMap(r.Usage["prompt_tokens_details"])["cached_tokens"] != float64(16) {
+			t.Fatalf("stream=%v usage=%#v", stream, r.Usage)
+		}
+	}
+}
+
 func TestMessagesThinkingStream(t *testing.T) {
 	events := msgTestRun(t, true, msgTestInput("msg_x", "length", `{"reasoning_content":"a"}`, `{"reasoning_content":"b","content":"c"}`)).([]msgObject)
 	var names []string

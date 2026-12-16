@@ -418,9 +418,7 @@ func translateResponses(plan nativePlan, src io.Reader, emit func([]byte) error)
 			usage["total_tokens"] = chatNumber(usage["prompt_tokens"]) + chatNumber(usage["completion_tokens"])
 		}
 	}
-	if !plan.Stream {
-		normalizeChatUsage(usage)
-	}
+	normalizeChatUsage(usage)
 	result.Usage = usage
 	if len(usage) > 0 {
 		body["usage"] = responseUsage(usage)

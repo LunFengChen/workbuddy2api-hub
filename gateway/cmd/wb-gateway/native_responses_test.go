@@ -81,6 +81,22 @@ func runResponseTest(t *testing.T, p nativePlan, input string) (responseObject, 
 	return obj, nil
 }
 
+func TestResponsesStreamCacheAlias(t *testing.T) {
+	input := `data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}` + "\r\n\r\n" +
+		`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":7,"total_tokens":27,"prompt_cache_hit_tokens":16}}` + "\r\n\r\ndata: [DONE]\r\n\r\n"
+	for _, stream := range []bool{false, true} {
+		plan := nativePlan{RouteKind: "responses", Stream: stream, Model: "model", EchoModel: "model"}
+		r, err := translateResponses(plan, strings.NewReader(input), func([]byte) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Usage["cached_tokens"] != float64(16) || r.Usage["prompt_cache_hit_tokens"] != float64(16) ||
+			r.Usage["cache_read_input_tokens"] != float64(16) || chatMap(r.Usage["prompt_tokens_details"])["cached_tokens"] != float64(16) {
+			t.Fatalf("stream=%v usage=%#v", stream, r.Usage)
+		}
+	}
+}
+
 func TestResponsesGolden(t *testing.T) {
 	raw, err := os.ReadFile("../../../tests/hybrid/fixtures/golden_bodies.json")
 	if err != nil {
