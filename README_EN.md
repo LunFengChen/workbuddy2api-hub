@@ -237,9 +237,9 @@ The same inbound hook normalizes custom client reasoning levels (`xhigh` / `ultr
 | `WB_BACKGROUND_MODEL_TARGET` | Empty | Target model for background alias rewrites (such as DSH client auto-mapping) |
 | `WB_CA_BUNDLE` | Empty | Path to a custom root CA bundle for debugging proxies or MITM inspection |
 | `WB_CN_CHAT_UPSTREAM` | Official default | Outbound proxy URL for the China edition |
-| `WB_IDENTITY_OS` | Host OS | CLI identity only: override `x-stainless-os` (e.g., `Linux` / `Windows`) |
-| `WB_IDENTITY_ARCH` | Host arch | CLI identity only: override `x-stainless-arch` (e.g., `x64` / `arm64`) |
-| `WB_IDENTITY_NODE_VERSION` | Official default | CLI identity only: override `x-stainless-runtime-version` |
+| `WB_IDENTITY_OS` | `MacOS` | Simulated client host OS: overrides desktop/CLI `x-stainless-os` and maps desktop `X-Client-Platform` (e.g. `Windows` → `windows`, `Linux` → `linux`); not sent by VSCode |
+| `WB_IDENTITY_ARCH` | `arm64` | Simulated client host arch: overrides desktop/CLI `x-stainless-arch` (e.g. `x64` for macOS x64); not sent by VSCode |
+| `WB_IDENTITY_NODE_VERSION` | `v22.21.1` | Simulated client Node version: overrides desktop/CLI `x-stainless-runtime-version`; not sent by VSCode |
 | `WB_SANITIZE_LOOSE_BILLING` | `0` | Loose billing header fallback: strips blocks resembling billing headers (>= 2 `cc_*=` / `cch=` pairs, <= 400 chars) when strict parsing misses. Off by default after #853; only enable if a client changes field names and drops prefix cache hit rates to zero |
 | `WB_MSGSTAT_SHARDS` | `0` | Pin single-shot `/v1/messages` calls to at most N accounts (`0` = off). Keys on *(key, model, system, tools)* so upstream prompt caches stay warm instead of scattering across the whole pool |
 | `WB_MSGSTAT_DAILY_SALT` | `1` | Adds a daily date salt to the shard affinity key (`0` keeps affinity across days) |

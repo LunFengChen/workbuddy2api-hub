@@ -27,17 +27,31 @@
        hub 没有宿主，默认 1.119.0，可用 WB_VSCODE_IDE_VERSION 覆盖。
 
   3. 官方 CodeBuddy CLI (cli):
+     - 公开 npm 包 @tencent-ai/codebuddy-code 2.181.0 的 product.json：
+       productName=CodeBuddy、applicationName 为空、platform=CLI、endpoint=
+       https://www.codebuddy.ai、DefaultModelOptimizationOff=false。
+       （WorkBuddy 5.12.5 桌面包内置的是同一份 @genie/agent-cli 2.181.0 的
+       WorkBuddy 变体：productName=WorkBuddy AI、applicationName=workbuddy-ai、
+       endpoint=workbuddy.ai、DefaultModelOptimizationOff=true；桌面 sidecar
+       再用 CLIENT_INFO_PLATFORM=WorkBuddy / PRODUCT_VERSION=5.12.5 /
+       USER_AGENT_EXTENSION=CLI/2.181.0 覆盖，所以桌面 UA 是三段，见上。）
      - X-IDE-Type / X-IDE-Name: CLI、X-IDE-Version: 2.181.0
      - X-Product: SaaS
      - X-Agent-Intent: craft、X-Agent-Purpose: conversation、X-Agent-Type: main、
        X-Agent-Runtime: other
-     - UA: CLI/2.181.0 CodeBuddy/2.181.0（官方 buildUserAgent：platform 段 +
-       productName 段；adapter 先删掉 SDK 的 user-agent，CLI 也没有
-       userAgentExtension，所以没有第三段）
+     - UA: CLI/2.181.0 CodeBuddy/2.181.0（public product.json 的 buildUserAgent：
+       platform/2.181.0 + (applicationName||productName)/productVersion；adapter
+       先删掉 SDK 的 user-agent，CLI 也没有 userAgentExtension，所以只有两段。
+       注意直接跑桌面包里的 WorkBuddy 变体会得到 CLI/2.181.0
+       workbuddy-ai/2.181.0，不是公开 CLI 形态。）
      - OpenAI Node SDK 7.39.0 的 x-stainless-* 指纹头（见
-       cli_stainless_headers()；OS/arch/node 版本默认取宿主，可用
-       WB_IDENTITY_OS / WB_IDENTITY_ARCH / WB_IDENTITY_NODE_VERSION 覆盖）
-     - X-Private-Data：个人号 false、企业号 true（官方 getCustomHeaders 默认值）
+       cli_stainless_headers()；默认固定为抓包宿主的 MacOS / arm64 / v22.21.1，
+       不跟随网关进程所在系统，可用 WB_IDENTITY_OS / WB_IDENTITY_ARCH /
+       WB_IDENTITY_NODE_VERSION 覆盖）
+     - X-Private-Data：个人号 false、企业号 true（public product.json 的
+       DefaultModelOptimizationOff=false → resolveModelOptimizationEnabled 默认
+       为 true，getCustomHeaders 写 "false"；WorkBuddy 桌面变体默认 true，故桌面
+       身份是 true）
      - chat 请求体：JSON.stringify 紧凑形态 + gzip（productFeatures.RequestBodyGzip）
        + cache_retention=long；不带 metadata / conversation_id /
        previous_response_id；X-Root-Request-ID 主对话会发，值 = 本轮
@@ -90,18 +104,21 @@ DESKTOP_UA_CN = (
     f"WorkBuddy/{DESKTOP_VERSION_CN} WorkBuddy/{DESKTOP_VERSION_CN} CLI/{DESKTOP_CLI_CN}"
 )
 
-#: 官方 CodeBuddy CLI 的版本号：npm 包 @genie/agent-cli 的 package version。
-#: product.json 没有覆盖 platformVersion / productVersion，所以
-#: buildUserAgent 的两段（CLI / CodeBuddy）都用它。2.181.0 为官方 5.12.5
-#: 桌面端内置 CLI 解包核对值。
+#: 公开 CodeBuddy CLI 的版本号：npm 包 @tencent-ai/codebuddy-code@2.181.0
+#: （与 WorkBuddy 5.12.5 桌面端内置 @genie/agent-cli 2.181.0 同版本）。
+#: public product.json 的 platform=CLI、productName=CodeBuddy、applicationName
+#: 为空，没有覆盖 platformVersion / productVersion；2.181.0 实跑抓包得到
+#: UA CLI/2.181.0 CodeBuddy/2.181.0、X-IDE-Version 2.181.0。
 DEFAULT_IDE_VERSION = "2.181.0"
 #: 官方 CLI 的 UA 公式（dist 里的 buildUserAgent）：
 #:   <platform>/<platformVersion> + <applicationName|productName>/<productVersion>
 #:   + 可选 userAgentExtension
-#: CLI 的 product.json：platform=CLI、productName=CodeBuddy、applicationName
+#: 公开 CLI 的 product.json：platform=CLI、productName=CodeBuddy、applicationName
 #: 为空；CLI 没有 CLIENT_INFO_USER_AGENT_EXTENSION，adapter 又会先删掉 SDK
 #: 的 `user-agent` 头（SDK 的 Headers 实例键已小写化），所以 buildUserAgent
-#: 的入参是空串，最终只有两段。
+#: 的入参是空串，最终只有两段。桌面包里的 WorkBuddy 变体没有桌面 env 时
+#: 则是 CLI/2.181.0 workbuddy-ai/2.181.0；桌面 sidecar 注入 CLIENT_INFO_*
+#: 后是 WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0，属于 desktop 身份。
 #: 官方 CLI / 桌面 sidecar 的 chat 请求由 OpenAI Node SDK 7.39.0 发出，SDK
 #: 自带一组 x-stainless-* 指纹头。值取自 SDK 7.39.0 的默认值；抓包的官方
 #: 客户端运行在 macOS arm64 上（Electron 37 / Node v22.21.1），所以默认固定为
@@ -424,16 +441,31 @@ def new_turn_request_id():
 #: 会话换新值（进程重启换新也符合「每进程一个会话」的官方语义）。网关按
 #: (账号 uid, 会话键) 映射成同一个 id，进程内缓存复用——绝不能每请求现生成，
 #: 那会把每次请求都变成一次「一次性会话」，是反作弊眼里最明显的非人类形态。
+def _identity_gzip_os():
+    """Node/zlib gzip OS 字节：模拟宿主为 Windows 时 10，否则 Unix=3。
+
+    官方 macOS / Linux 的 Node zlib 写 OS=3；Windows 构建写 OS=10。网关默认
+    模拟 macOS（MacOS/arm64），所以不能跟随网关自身 zlib 的编译平台，否则在
+    Windows 上跑网关会发出 OS=10 却同时声称 X-Client-Platform: macos。
+    设置 WB_IDENTITY_OS=Windows/win32 冒充 Windows 客户端时才改为 10。
+    """
+    return 10 if _identity_os().strip().lower() in ("windows", "win32") else 3
+
+
 def gzip_body(data):
     """把已经序列化好的 chat 请求体 gzip 掉（官方 RequestBodyGzip 行为）。
 
     productFeatures.RequestBodyGzip = true → 官方 CLI / 桌面 sidecar 的 chat
     请求体默认 gzip，并带 Content-Encoding: gzip。Node zlib 默认 level 6 的
-    gzip 头是固定字节 ``1f8b0800000000000003``（MTIME=0、XFL=0、OS=3 Unix）；
-    zlib.compressobj(wbits=31, level=6) 产出的头与负载与官方逐字节一致。
+    gzip 头固定为 ``1f8b08000000000000`` + OS 字节（MTIME=0、XFL=0；Unix=3，
+    Windows=10，随模拟宿主见 _identity_gzip_os()）；deflate 负载由
+    zlib.compressobj(wbits=31, level=6) 产生。
     """
     comp = zlib.compressobj(level=6, method=zlib.DEFLATED, wbits=31)
-    return comp.compress(data) + comp.flush()
+    packed = bytearray(comp.compress(data) + comp.flush())
+    if len(packed) >= 10:
+        packed[9] = _identity_gzip_os()
+    return bytes(packed)
 
 
 def trace_headers(with_parent=False):

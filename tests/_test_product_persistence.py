@@ -302,8 +302,14 @@ check("the CN desktop keeps its own version and UA",
 
 print()
 print("[6b] the CLI identity matches the official CodeBuddy CLI 2.181.0")
-# 取值来源：官方 WorkBuddy 5.12.5 内置 @genie/agent-cli 2.181.0 解包（product.json 的
-# 产品常量 + dist 里的 header 常量 / buildUserAgent / 请求头组装 / 请求体处理器）。
+# 取值来源：公开 npm 包 @tencent-ai/codebuddy-code@2.181.0 的 product.json
+# （productName=CodeBuddy、applicationName 为空、endpoint=codebuddy.ai、
+# DefaultModelOptimizationOff=false）实跑抓包，以及 dist 里的 header 常量 /
+# buildUserAgent / 请求头组装 / 请求体处理器。WorkBuddy 5.12.5 桌面包内置的是
+# 同版本 @genie/agent-cli 的 WorkBuddy 变体（productName=WorkBuddy AI、
+# applicationName=workbuddy-ai、endpoint=workbuddy.ai、默认关优化=true），
+# 桌面 sidecar 再注入 CLIENT_INFO_PLATFORM=WorkBuddy / PRODUCT_VERSION /
+# USER_AGENT_EXTENSION 后才变成桌面三段 UA 与 X-Private-Data=true。
 _pin_env = {"WB_IDENTITY_OS": "Windows", "WB_IDENTITY_ARCH": "x64",
             "WB_IDENTITY_NODE_VERSION": "v22.21.1"}
 _saved_env = {k: os.environ.get(k) for k in _pin_env}

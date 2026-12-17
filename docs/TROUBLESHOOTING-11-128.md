@@ -108,13 +108,16 @@ python -X utf8 scripts/diagnose_identity.py --accounts-dir data/accounts --produ
 
 - `product`：这一份头属于 WB、VSC 还是 CLI；
 - `endpoint`：该身份实际使用的上游地址；
-- `stainless_headers`：只有 CLI 身份才会出现 `x-stainless-*`；
+- `stainless_headers`：桌面（WB）与 CLI 身份会出现 `x-stainless-*`；VSC 身份不发；
 - `headers`：已脱敏的完整头族，可直接和另一台机器对比；
-- `environment.effective.os` / `arch` / `node`：进程当前解析出的 SDK 宿主值。
+- `environment.effective.os` / `arch` / `node`：当前模拟宿主值（默认 `MacOS` /
+  `arm64` / `v22.21.1`，不随网关进程所在系统变化）。
 
-把这份 JSON 与 Windows / Ubuntu 两边的结果并排比较。**WB 和 VSC 身份不发
-`x-stainless-*`**，所以在这两种身份上，设置 `WB_IDENTITY_OS` /
-`WB_IDENTITY_ARCH` 不会改变出站头；不要把它当成通用修复。
+把这份 JSON 与 Windows / Ubuntu 两边的结果并排比较。**VSC 身份不发
+`x-stainless-*`**；**WB 与 CLI 身份都发**，设置 `WB_IDENTITY_OS` /
+`WB_IDENTITY_ARCH` / `WB_IDENTITY_NODE_VERSION` 会改变模拟宿主字段；其中 WB
+身份的 `WB_IDENTITY_OS` 还映射 `X-Client-Platform`（`Windows` → `windows`、
+`macos`/`darwin` → `macos`）。不要把这些变量当成通用修复。
 
 ## 4. 三项对照实验
 
@@ -162,9 +165,9 @@ You are a helpful assistant. Answer directly and concisely.
   历史内容；
 - 测试完成后恢复原来的提示词模式。
 
-### 4.3 只有 CLI 身份才比较平台字段
+### 4.3 WB / CLI 身份的平台字段对照
 
-如果账号卡显示 **CLI**，可在一台机器上临时覆盖 SDK 平台字段并重启网关：
+如果账号卡显示 **WB** 或 **CLI**，可在一台机器上临时覆盖模拟宿主字段并重启网关：
 
 ```bash
 export WB_IDENTITY_OS=Windows
@@ -182,8 +185,10 @@ $env:WB_IDENTITY_NODE_VERSION = "v22.21.1"
 .\start-wb-proxy.bat 8788
 ```
 
-这是一项**对照实验**，不是已证实的通用修复。只有 `product=cli` 的请求会带
-这些字段；WB / VSC 身份不要据此修改平台变量。实验后用第 3 节脚本确认
+这是一项**对照实验**，不是已证实的通用修复。WB 与 CLI 身份都会带
+`x-stainless-*`（WB 还会按 `WB_IDENTITY_OS` 映射 `X-Client-Platform`）；
+VSC 身份不带这些字段，不要据此修改平台变量。模拟 `Windows` 时 gzip 请求体
+OS 字节为 `10`，默认 `MacOS` 为 `3`。实验后用第 3 节脚本确认
 `environment.effective.os` 和 `headers.x-stainless-os` 确实变了。
 
 ### 4.4 国内版设备 token
@@ -209,8 +214,9 @@ $env:WB_IDENTITY_NODE_VERSION = "v22.21.1"
 7. 如维护者要求，附上 `data/usage/11-128-dumps/` 里本次失败对应的摘要；分享 `full`
    生成的 body 前先检查其中的提示词与业务数据。
 
-如果第 3 节显示两种机器只有 `x-stainless-os` 不同，而账号身份是 WB 或 VSC，
-请先不要把它当成根因；此时平台变量根本不在请求里。
+如果第 3 节显示两种机器只有 `x-stainless-os` 不同，而账号身份是 VSC，
+请先不要把它当成根因；此时平台变量根本不在请求里。若身份是 WB / CLI，
+`x-stainless-os` 只是对照项之一，同样不能单独认定为根因。
 
 ## 6. 不要做的事
 

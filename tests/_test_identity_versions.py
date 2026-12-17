@@ -63,6 +63,25 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertEqual(cn_h.get("X-Client-Product"), "WorkBuddy")
         self.assertEqual(cn_h.get("X-Client-Platform"), "macos")
 
+    def test_desktop_windows_and_mac_x64_identity_overrides(self):
+        with mock.patch.dict(os.environ, {"WB_IDENTITY_OS": "Windows",
+                                          "WB_IDENTITY_ARCH": "x64"}, clear=False):
+            h = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
+            self.assertEqual(h["X-Client-Platform"], "windows")
+            self.assertEqual(h["x-stainless-os"], "Windows")
+            self.assertEqual(h["x-stainless-arch"], "x64")
+            self.assertEqual(wb_identity.gzip_body(b'{"a":1}')[9], 10)
+            cli = wb_identity.build_identity_headers("cli", "intl", "u1", "tok")
+            self.assertEqual(cli["x-stainless-os"], "Windows")
+            self.assertEqual(wb_identity.gzip_body(b'{"a":1}')[9], 10)
+        with mock.patch.dict(os.environ, {"WB_IDENTITY_OS": "MacOS",
+                                          "WB_IDENTITY_ARCH": "x64"}, clear=False):
+            h = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
+            self.assertEqual(h["X-Client-Platform"], "macos")
+            self.assertEqual(h["x-stainless-os"], "MacOS")
+            self.assertEqual(h["x-stainless-arch"], "x64")
+            self.assertEqual(wb_identity.gzip_body(b'{"a":1}')[9], 3)
+
     def test_desktop_override_changes_both_version_and_ua(self):
         wb_identity.configure_versions({"desktop_cn": "9.9.9"})
         self.assertEqual(wb_identity.desktop_version("cn"), "9.9.9")

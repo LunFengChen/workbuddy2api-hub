@@ -461,9 +461,9 @@ class IdentityOnRetryTests(unittest.TestCase):
             self.assertNotIn(gone, first)
         # 请求体：gzip（Node 头）+ cache_retention=long + extra_vars，不带 metadata。
         self.assertEqual(first["content-encoding"], "gzip")
-        # gzip 头 MTIME=0、XFL=0；OS 字节随 zlib 编译平台（Unix=3、Windows=10）。
+        # gzip 头 MTIME=0、XFL=0；OS 字节跟随模拟宿主（默认 MacOS/Unix=3，Windows=10）。
         self.assertEqual(upstream.calls[0].data[:9].hex(), "1f8b08000000000000")
-        self.assertIn(upstream.calls[0].data[9], (3, 10))
+        self.assertEqual(upstream.calls[0].data[9], 3)
         body = json.loads(gzip.decompress(upstream.calls[0].data).decode("utf-8"))
         self.assertEqual(body.get("cache_retention"), "long")
         self.assertIn("extra_vars", body)
@@ -501,9 +501,9 @@ class IdentityOnRetryTests(unittest.TestCase):
         self.assertEqual(first["x-stainless-package-version"], "7.39.0")
         # 桌面端 5.12.5 同样是 SDK 形态的 gzip 请求体。
         self.assertEqual(first["content-encoding"], "gzip")
-        # gzip 头 MTIME=0、XFL=0；OS 字节随 zlib 编译平台（Unix=3、Windows=10）。
+        # gzip 头 MTIME=0、XFL=0；OS 字节跟随模拟宿主（默认 MacOS/Unix=3，Windows=10）。
         self.assertEqual(upstream.calls[0].data[:9].hex(), "1f8b08000000000000")
-        self.assertIn(upstream.calls[0].data[9], (3, 10))
+        self.assertEqual(upstream.calls[0].data[9], 3)
         body = json.loads(gzip.decompress(upstream.calls[0].data).decode("utf-8"))
         self.assertEqual(body.get("cache_retention"), "long")
         self.assertIn("extra_vars", body)

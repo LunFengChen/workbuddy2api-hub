@@ -443,11 +443,15 @@ func buildOfficialExtraVars(data map[string]any, conv, model, harnessVersion str
 }
 
 // gzipOfficialBody reproduces Node zlib's default gzip header shape:
-// MTIME=0, XFL=0, OS=3 (Unix), with a compact deflate payload.
+// MTIME=0, XFL=0, and OS=3 (Unix) / 10 (Windows) matching the simulated
+// client host (identityOS), independent of the gateway's own build target.
 func gzipOfficialBody(data []byte) ([]byte, error) {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	zw.Header.OS = 3
+	if identityClientPlatform() == "windows" {
+		zw.Header.OS = 10
+	}
 	if _, err := zw.Write(data); err != nil {
 		return nil, err
 	}

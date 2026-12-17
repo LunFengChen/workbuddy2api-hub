@@ -39,6 +39,35 @@ func fakeOAuthIdentity(t *testing.T) (map[string]string, string, string) {
 	return h, token, "testuid123"
 }
 
+func TestWindowsAndMacX64IdentityOverridesFollowSimulatedHost(t *testing.T) {
+	t.Setenv("WB_IDENTITY_OS", "Windows")
+	t.Setenv("WB_IDENTITY_ARCH", "x64")
+	h, _, _ := fakeOAuthIdentity(t)
+	if h["X-Client-Platform"] != "windows" || h["x-stainless-os"] != "Windows" || h["x-stainless-arch"] != "x64" {
+		t.Fatalf("windows identity: platform=%q os=%q arch=%q", h["X-Client-Platform"], h["x-stainless-os"], h["x-stainless-arch"])
+	}
+	body, err := gzipOfficialBody([]byte(`{"a":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) < 10 || body[9] != 10 {
+		t.Fatalf("windows gzip OS byte: %x", body[:min(10, len(body))])
+	}
+	t.Setenv("WB_IDENTITY_OS", "MacOS")
+	t.Setenv("WB_IDENTITY_ARCH", "x64")
+	h, _, _ = fakeOAuthIdentity(t)
+	if h["X-Client-Platform"] != "macos" || h["x-stainless-os"] != "MacOS" || h["x-stainless-arch"] != "x64" {
+		t.Fatalf("mac x64 identity: platform=%q os=%q arch=%q", h["X-Client-Platform"], h["x-stainless-os"], h["x-stainless-arch"])
+	}
+	body, err = gzipOfficialBody([]byte(`{"a":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) < 10 || body[9] != 3 {
+		t.Fatalf("mac gzip OS byte: %x", body[:min(10, len(body))])
+	}
+}
+
 func TestOfficialDesktopIdentityAndWireOrder(t *testing.T) {
 	h, token, uid := fakeOAuthIdentity(t)
 	if h["X-Client-Version"] != "5.12.5" || h["X-Client-Platform"] != "macos" || h["X-Client-Product"] != "workbuddy-ai" {

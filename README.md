@@ -334,9 +334,9 @@ RC1 统一启动器用 `WB_GATEWAY_ENGINE` 选择内核。显式设置会跳过�
 | `WB_BACKGROUND_MODEL_TARGET` | 留空 | 后台模型别名改写目标（如 DSH 客户端自动映射） |
 | `WB_CA_BUNDLE` | 留空 | 自签根证书路径（供抓包调试或中间代理使用） |
 | `WB_CN_CHAT_UPSTREAM` | 官方默认 | 国内版出站代理地址 |
-| `WB_IDENTITY_OS` | 宿主系统 | 仅 CLI 身份：覆盖 `x-stainless-os`（如 `Linux` / `Windows`） |
-| `WB_IDENTITY_ARCH` | 宿主架构 | 仅 CLI 身份：覆盖 `x-stainless-arch`（如 `x64` / `arm64`） |
-| `WB_IDENTITY_NODE_VERSION` | 官方默认 | 仅 CLI 身份：覆盖 `x-stainless-runtime-version` |
+| `WB_IDENTITY_OS` | `MacOS` | 模拟客户端宿主 OS：覆盖桌面 / CLI 的 `x-stainless-os`，桌面身份还映射 `X-Client-Platform`（如 `Windows` → `windows`、`Linux` → `linux`）；VSCode 身份不发这些字段 |
+| `WB_IDENTITY_ARCH` | `arm64` | 模拟客户端宿主架构：覆盖桌面 / CLI 的 `x-stainless-arch`（如 macOS x64 用 `x64`）；VSCode 身份不发 |
+| `WB_IDENTITY_NODE_VERSION` | `v22.21.1` | 模拟客户端 Node 版本：覆盖桌面 / CLI 的 `x-stainless-runtime-version`；VSCode 身份不发 |
 | `WB_SANITIZE_LOOSE_BILLING` | `0` | 计费头的宽松兜底：严格解析认不出时，按「像计费头」（含 ≥2 个 `cc_*=` / `cch=` 键值、且不超过 400 字符）整段删除。默认关闭，保持 #853 之后的严格语义；客户端改字段名导致每轮前缀命中率归零时才需要打开 |
 | `WB_MSGSTAT_SHARDS` | `0` | 单发 `/v1/messages` 请求收敛到几个账号上（0 = 关闭）。打开后同一 *(key, 模型, system, tools)* 组合的一次性调用固定复用 ≤N 个账号，避免被首条 user 文本打散到整池；上游 prompt 缓存按账号存放，换号即整段重付 |
 | `WB_MSGSTAT_DAILY_SALT` | `1` | 上一条的亲和键带当天日期盐，每天各桶重新开一次；`0` 关闭（键跨天不变） |
