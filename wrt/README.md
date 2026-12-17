@@ -112,7 +112,9 @@ stdin 传认证密钥，不额外开放网络端口。
 
 `.github/workflows/release.yml` 在 `v*` tag 上跑：先校验 tag 与源码版本一致、
 等同一提交的测试矩阵通过，然后依次构建便携 ZIP、`.ipk`、`.apk`，生成
-`SHA256SUMS`，最后创建/更新 **Draft Release**（永不自动 publish）。
+`SHA256SUMS`，先创建/更新 Draft Release 并上传核对全部资产，随后自动
+**Publish Release**；`-ci` 演练 tag 发布为 prerelease。Docker 镜像与
+`checksums.txt` 工作流在该发布工作流成功后接着执行。
 本目录的两个脚本就是它的第 4 步，工作流不重复实现打包逻辑。release 工作流会
 显式传入预构建的三种 Linux 桥；本地不带桥构建时，运行时 `auto` 仍会在发现
 缺桥后回退 Python/OpenSSL。

@@ -13,9 +13,9 @@ thing:
   * the portable asset has to be the green package - the trimmed CPython the
     launchers start as `python\\python.exe` - not a source-only archive that
     happens to share the name;
-  * nothing may write a Draft Release on the strength of a reduced test run:
-    every release mutation needs the whole matrix, and the legs are read from
-    tests.yml so a leg dropped there cannot silently weaken the gate.
+  * nothing may write or publish a Release on the strength of a reduced test
+    run: every release mutation needs the whole matrix, and the legs are read
+    from tests.yml so a leg dropped there cannot silently weaken the gate.
 
 Run with: python tests/_test_release_assets.py
 """
@@ -824,6 +824,7 @@ class ReleaseMutationScannerTests(unittest.TestCase):
     WRITES = (
         "gh release create \"$TAG\" --draft",
         "gh release edit \"$TAG\" --draft",
+        "gh release edit \"$TAG\" --draft=false",
         "gh release upload \"$TAG\" dist/*.zip --clobber",
         "gh release delete \"$TAG\" --yes",
         "gh api repos/o/r/releases -X POST -f tag_name=v1",
@@ -876,8 +877,8 @@ class ReleaseMutationScannerTests(unittest.TestCase):
 
     def test_the_real_workflow_only_writes_from_one_job(self):
         text = read(".github", "workflows", "release.yml")
-        self.assertEqual(release_writer_jobs(text), ["write-draft"])
-        self.assertTrue(release_mutations(workflow_jobs(text)["write-draft"]))
+        self.assertEqual(release_writer_jobs(text), ["publish-release"])
+        self.assertTrue(release_mutations(workflow_jobs(text)["publish-release"]))
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
@@ -887,15 +888,20 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_triggers_on_version_tags(self):
         self.assertIn('tags: ["v*"]', self.text)
 
-    def test_release_is_created_as_a_draft_and_never_published(self):
-        self.assertIn("--draft", self.text)
-        self.assertNotIn("--draft=false", self.text)
-        # Every release mutation must stay on the draft side: `gh release edit`
-        # without --draft, or `gh release create` without it, publishes.
-        for line in self.text.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("gh release edit") or stripped.startswith("gh release create"):
-                self.assertIn("--draft", stripped, stripped)
+    def test_release_is_published_after_staging_and_verifying_assets(self):
+        writer = workflow_jobs(self.text)["publish-release"]
+        # Stage privately first, upload and verify the asset set, then publish.
+        self.assertIn('gh release create "$TAG" --draft', writer)
+        self.assertIn("gh release upload", writer)
+        self.assertIn("Verify the staged assets before publishing", writer)
+        self.assertIn('gh release edit "$TAG" --draft=false', writer)
+        upload = writer.index("gh release upload")
+        verify = writer.index("Verify the staged assets before publishing")
+        publish = writer.index('gh release edit "$TAG" --draft=false')
+        self.assertLess(upload, verify)
+        self.assertLess(verify, publish)
+        self.assertIn("Prove the release is published", writer)
+        self.assertIn('= "false"', writer)
 
     def test_tag_must_match_the_source_version(self):
         # The gate reads both source strings, compares the tag against them and
@@ -967,11 +973,11 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_only_a_tag_push_can_reach_the_release_writer(self):
         check_release_writers(self.text)
-        self.assertEqual(release_writer_jobs(self.text), ["write-draft"])
+        self.assertEqual(release_writer_jobs(self.text), ["publish-release"])
 
     def test_the_writer_guard_is_the_tag_push_condition(self):
         jobs = workflow_jobs(self.text)
-        self.assertEqual(job_guard(jobs["write-draft"]), TAG_PUSH_GUARD)
+        self.assertEqual(job_guard(jobs["publish-release"]), TAG_PUSH_GUARD)
         # The preview job runs for both events, so it must stay read-only.
         self.assertEqual(release_writer_jobs(self.text).count("draft-preview"), 0)
         self.assertIn("gh release view", jobs["draft-preview"])
@@ -1069,7 +1075,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             "      - name: Show what a tag push would do\n", 1)
         self.assertNotEqual(read_only, self.text)
         check_release_writers(read_only)
-        self.assertEqual(release_writer_jobs(read_only), ["write-draft"])
+        self.assertEqual(release_writer_jobs(read_only), ["publish-release"])
 
     def test_the_checker_notices_when_it_finds_no_writer_at_all(self):
         # If every writer disappears the checker must complain rather than pass
@@ -1102,7 +1108,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         # one flat artifact. The bridge jobs add five more artifacts; the two
         # release consumers must name only the assets that belong in dist/.
         jobs = workflow_jobs(self.text)
-        for name in ("draft-preview", "write-draft"):
+        for name in ("draft-preview", "publish-release"):
             self.assertIn("name: portable-zip", jobs[name])
             self.assertIn("name: windows-clean-zip", jobs[name])
             self.assertIn("name: openwrt-packages", jobs[name])

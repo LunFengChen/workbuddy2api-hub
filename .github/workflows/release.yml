@@ -4,11 +4,14 @@ name: release
 #
 #   push vX.Y.Z  ->  version gate  ->  full test matrix  ->  ZIP + .ipk + .apk
 #                                                         ->  SHA256SUMS
-#                                                         ->  DRAFT release
+#                                                         ->  stage draft + upload
+#                                                         ->  verify + publish
 #
-# The release is only ever created/updated as a draft: the maintainer edits the
-# version notes above the generated "下载说明" block and clicks Publish. Nothing
-# in this workflow can publish it.
+# The release is staged as a draft so every asset is uploaded and verified before
+# it becomes public; the tag-push writer then publishes it with
+# `gh release edit --draft=false`. Downstream workflows (Docker image and
+# checksums.txt) run after this workflow succeeds, because a release published
+# with GITHUB_TOKEN does not emit another `release` event.
 #
 # Two things this workflow refuses to guess:
 #
@@ -24,7 +27,7 @@ name: release
 #     a packaging-only dry run, and that path never touches a release.
 #
 # A tag carrying the repository's existing `-ci` rehearsal suffix goes through
-# exactly the same path, but the draft is also marked prerelease, so a rehearsal
+# exactly the same path, but the release is marked prerelease, so a rehearsal
 # release can never be picked up by the updater planned in #29 (it ignores
 # prereleases).
 #
@@ -151,7 +154,7 @@ jobs:
           esac
           echo "writes=$WRITES" >> "$GITHUB_OUTPUT"
           if [ "$WRITES" = "true" ]; then
-            echo "v* tag 推送：必须先拿到完整矩阵，之后才允许写 Draft Release"
+            echo "v* tag 推送：必须先拿到完整矩阵，之后才允许写入并发布 Release"
           else
             echo "手动运行：packaging-only，任何输入都不会写 release，单 OS 跑一遍套件即可"
           fi
@@ -682,7 +685,7 @@ jobs:
           echo "手动运行到此为止：不会创建或改动任何 release。推送 $TAG 时会执行："
           echo "  1) 校验 tag / 源码 / wrt Makefile 三处版本一致"
           echo "  2) 等目标提交上的完整矩阵（Ubuntu 3.9 + Ubuntu 3.12 + Windows 3.12）全绿"
-          echo "  3) 创建或更新 Draft Release（--draft，永不 publish）并上传 dist/ 下的资产"
+          echo "  3) 先创建/更新 Draft Release 并上传 dist/ 下的资产，核对后自动 Publish"
       - uses: actions/upload-artifact@v4
         with:
           name: release-bundle
@@ -696,8 +699,8 @@ jobs:
   # uploaded to. `workflow_dispatch` cannot satisfy it - its ref is a branch and
   # its event is not `push` - so no input combination reaches this job.
   # tests/_test_release_assets.py pins that, and proves the check has teeth.
-  write-draft:
-    name: write draft release
+  publish-release:
+    name: publish release
     needs: [version, gate, draft-preview]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -727,7 +730,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ needs.gate.outputs.matrix }}" != "full" ]; then
-            echo "::error::没有完整矩阵的授权（gate.matrix='${{ needs.gate.outputs.matrix }}'），拒绝创建/更新 Draft Release"
+            echo "::error::没有完整矩阵的授权（gate.matrix='${{ needs.gate.outputs.matrix }}'），拒绝创建/更新/发布 Release"
             exit 1
           fi
           echo "full matrix confirmed for ${{ github.sha }}"
@@ -738,7 +741,7 @@ jobs:
           set -euo pipefail
           ls -l dist
           (cd dist && sha256sum -c SHA256SUMS)
-      - name: Create or update the Draft Release
+      - name: Stage the release as a draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -748,36 +751,59 @@ jobs:
           TITLE="$TAG"
           FLAGS=""
           if [ "${{ needs.version.outputs.rehearsal }}" = "true" ]; then
-            # A rehearsal draft is marked prerelease as well, so even a mistaken
-            # publish cannot be picked up by #29's updater.
+            # A rehearsal release is marked prerelease as well, so it can never
+            # be picked up by #29's updater (it ignores prereleases).
             TITLE="$TAG（演练）"
             FLAGS="--prerelease"
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "true" ]; then
-              echo "::error::$TAG 已经是一个已发布的 release，本工作流不碰它"
-              exit 1
-            fi
+          STATE=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ -z "$STATE" ]; then
+            gh release create "$TAG" --draft $FLAGS --title "$TITLE" --notes-file dist/release-body.md
+          elif [ "$STATE" = "true" ]; then
             gh release edit "$TAG" --draft $FLAGS --title "$TITLE" --notes-file dist/release-body.md
           else
-            gh release create "$TAG" --draft $FLAGS --title "$TITLE" --notes-file dist/release-body.md
+            # A re-run of the same tag push may find the release already
+            # published; refresh notes and assets in place.
+            gh release edit "$TAG" $FLAGS --title "$TITLE" --notes-file dist/release-body.md
           fi
           gh release upload "$TAG" dist/*.zip dist/*.ipk dist/*.apk dist/SHA256SUMS --clobber
-      - name: Prove the release is still a draft
+      - name: Verify the staged assets before publishing
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release view "$TAG" --json isDraft,isPrerelease,assets \
-            --jq '"draft=\(.isDraft) prerelease=\(.isPrerelease)", (.assets[].name)'
-          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ] \
-            || { echo "::error::$TAG 不是 draft，立即停止"; exit 1; }
           for want in WorkBuddy2API-windows-x64-v${{ needs.version.outputs.version }}.zip \
                       workbuddy2api-hub-v${{ needs.version.outputs.version }}.zip \
                       workbuddy2api_${{ needs.version.outputs.version }}-${{ needs.version.outputs.release }}_all.ipk \
                       workbuddy2api-${{ needs.version.outputs.version }}-r${{ needs.version.outputs.release }}.apk \
                       SHA256SUMS; do
             gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "$want" \
-              || { echo "::error::draft 里缺少资产 $want"; exit 1; }
+              || { echo "::error::release 里缺少资产 $want"; exit 1; }
           done
-          echo "draft ok：$GITHUB_SERVER_URL/$GH_REPO/releases — 等维护者写说明后手动 Publish"
+          echo "staged assets ok"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ]; then
+            gh release edit "$TAG" --draft=false
+          fi
+      - name: Prove the release is published with all assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json isDraft,isPrerelease,assets \
+            --jq '"draft=\(.isDraft) prerelease=\(.isPrerelease)", (.assets[].name)'
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "false" ] \
+            || { echo "::error::$TAG 仍不是已发布的 release，立即停止"; exit 1; }
+          for want in WorkBuddy2API-windows-x64-v${{ needs.version.outputs.version }}.zip \
+                      workbuddy2api-hub-v${{ needs.version.outputs.version }}.zip \
+                      workbuddy2api_${{ needs.version.outputs.version }}-${{ needs.version.outputs.release }}_all.ipk \
+                      workbuddy2api-${{ needs.version.outputs.version }}-r${{ needs.version.outputs.release }}.apk \
+                      SHA256SUMS; do
+            gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "$want" \
+              || { echo "::error::release 里缺少资产 $want"; exit 1; }
+          done
+          echo "published：$GITHUB_SERVER_URL/$GH_REPO/releases/tag/$TAG"

@@ -44,10 +44,20 @@ class WorkflowTests(unittest.TestCase):
     def test_release_checksums_workflow_hashes_every_asset(self):
         text = read(".github", "workflows", "release-checksums.yml")
         self.assertIn("types: [published]", text)
+        self.assertIn("workflow_run:", text)
+        self.assertIn('workflows: ["release"]', text)
         self.assertIn("gh release download", text)
         self.assertIn("sha256sum *", text)
         self.assertIn("gh release upload", text)
         self.assertIn("checksums.txt", text)
+
+    def test_docker_publish_workflow_follows_tag_push_release(self):
+        text = read(".github", "workflows", "docker-publish.yml")
+        self.assertIn("workflow_run:", text)
+        self.assertIn('workflows: ["release"]', text)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", text)
+        self.assertIn("github.event.workflow_run.head_branch", text)
+        self.assertIn("!contains(github.event.workflow_run.head_branch, '-rc.')", text)
 
 
 class DockerTests(unittest.TestCase):
