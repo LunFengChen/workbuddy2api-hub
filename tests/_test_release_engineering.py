@@ -59,6 +59,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("github.event.workflow_run.head_branch", text)
         self.assertIn("!contains(github.event.workflow_run.head_branch, '-rc.')", text)
 
+    def test_docker_publish_builds_latest_on_main_push(self):
+        text = read(".github", "workflows", "docker-publish.yml")
+        self.assertIn("  push:\n    branches: [main]", text)
+        self.assertIn("github.event_name == 'push' ||", text)
+        self.assertIn("(github.event_name == 'push' && 'main')", text)
+        self.assertIn("type=raw,value=latest", text)
+        self.assertIn("enable=${{ github.event_name == 'push' ||", text)
+
 
 class DockerTests(unittest.TestCase):
     def test_healthcheck_probes_the_health_endpoint(self):

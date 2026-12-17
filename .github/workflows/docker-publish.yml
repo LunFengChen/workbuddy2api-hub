@@ -1,9 +1,12 @@
 name: Publish Docker image
 
-# Triggered by a published release (manual path) and by a successful run of the
-# tag-push `release` workflow. The second trigger is required because releases
-# published with GITHUB_TOKEN do not emit another `release` event.
+# Triggered by pushes to main (rolling latest image), by a published release
+# (manual path), and by a successful run of the tag-push `release` workflow.
+# The workflow_run trigger is required because releases published with
+# GITHUB_TOKEN do not emit another `release` event.
 on:
+  push:
+    branches: [main]
   release:
     types: [ published ]
   workflow_run:
@@ -17,6 +20,7 @@ permissions:
 jobs:
   publish:
     if: >-
+      github.event_name == 'push' ||
       github.event_name == 'release' ||
       (github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.conclusion == 'success' &&
@@ -26,7 +30,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
-        ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.event.workflow_run.head_branch }}
+        ref: ${{ (github.event_name == 'release' && github.event.release.tag_name) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch) || github.sha }}
     - uses: docker/setup-qemu-action@v3
     - uses: docker/setup-buildx-action@v3
     - name: Log in to GHCR
@@ -64,8 +68,8 @@ jobs:
       with:
         images: ${{ steps.images.outputs.list }}
         tags: |
-          type=raw,value=${{ github.event_name == 'release' && github.event.release.tag_name || github.event.workflow_run.head_branch }}
-          type=raw,value=latest,enable=${{ (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_run' && !contains(github.event.workflow_run.head_branch, '-ci')) }}
+          type=raw,value=${{ (github.event_name == 'push' && 'main') || (github.event_name == 'release' && github.event.release.tag_name) || github.event.workflow_run.head_branch }}
+          type=raw,value=latest,enable=${{ github.event_name == 'push' || (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_run' && !contains(github.event.workflow_run.head_branch, '-ci')) }}
     - name: Build and push Docker image
       uses: docker/build-push-action@v6
       with:

@@ -70,4 +70,4 @@ services:
 ## 四、为什么不提供群晖 `.spk` 套件？
 
 - 群晖 DSM 6 / 7.0 / 7.1 / 7.2+ 与 x86_64 / armv8 / armv7 套件签名、Python 运行时和文件系统权限差异较大；
-- 本项目每发布一个 Release 标签，GitHub Actions 都会自动构建并推送 `linux/amd64` + `linux/arm64` 多架构 Docker 镜像，直接用 Container Manager 的 **项目（Compose）** 管理比 `.spk` 更稳定，也更容易跨 NAS / 服务器迁移备份。
+- 本项目每发布一个 Release 标签，GitHub Actions 都会自动构建并推送 `linux/amd64` + `linux/arm64` 多架构 Docker 镜像；`main` 分支更新也会自动刷新 `:latest` 镜像。直接用 Container Manager 的 **项目（Compose）** 管理比 `.spk` 更稳定，也更容易跨 NAS / 服务器迁移备份。
